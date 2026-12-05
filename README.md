@@ -1,7 +1,7 @@
 # BetterRations
 
-Self-updating macros for your best food, drink and bandage, for the World of
-Warcraft Forever beta, which runs the Retail addon API.
+Self-updating macros for your best food, drink, bandage and XP food, for the
+World of Warcraft Forever beta, which runs the Retail addon API.
 
 ## Install
 
@@ -10,14 +10,15 @@ the game. A `/reload` does not pick up changes to the `.toc` file.
 
 ## What it does
 
-The addon creates three account-wide macros and keeps them up to date. Drag
+The addon creates four account-wide macros and keeps them up to date. Drag
 them from the macro window (`/macro`) to your action bars.
 
-| Macro        | Uses                                          |
-| ------------ | --------------------------------------------- |
-| `BR Eat`     | The food that restores the most health        |
-| `BR Drink`   | The drink that restores the most mana         |
-| `BR Bandage` | The strongest bandage your First Aid allows   |
+| Macro        | Uses                                                   |
+| ------------ | ------------------------------------------------------ |
+| `BR Eat`     | The food that restores the most health                 |
+| `BR Drink`   | The drink that restores the most mana                  |
+| `BR Bandage` | The strongest bandage your First Aid allows            |
+| `BR XP Food` | The strongest food or drink with the Well Fed XP Boost |
 
 - Only items you can use count: food and drink above your level and bandages
   above your First Aid skill are skipped.
@@ -34,6 +35,9 @@ them from the macro window (`/macro`) to your action bars.
   food or drink left.
 - Buff food and drink (Well Fed) are left out of `BR Eat` and `BR Drink`.
   Use `/br buff` to include them.
+- `BR XP Food` only uses food and drink that also give the Forever Well Fed
+  XP Boost (5% more experience from kills). The XP bonus is the same on all
+  of them, so it picks the one that restores the most health and mana.
 - Macros cannot change in combat, so they update when combat ends.
 - With nothing to use, the macro stays on your bar and says so when clicked.
 

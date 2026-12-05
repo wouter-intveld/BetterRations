@@ -8,14 +8,15 @@ local DEFAULTS = {
 }
 
 local KINDS = {
-    -- placeholder: an item whose icon the empty macro shows
+    -- placeholder: an item whose icon the empty macro shows; icon: an icon file to show instead
     { key = "eat", macro = "BR Eat", empty = "no food", placeholder = 4540 }, -- Tough Hunk of Bread
     { key = "drink", macro = "BR Drink", empty = "no drink", placeholder = 159 }, -- Refreshing Spring Water
     { key = "bandage", macro = "BR Bandage", empty = "no usable bandage", placeholder = 1251 }, -- Linen Bandage
+    { key = "xp", macro = "BR XP Food", empty = "no XP food", icon = 894556 }, -- xp_icon, as on Well Fed XP Boost
 }
 
 -- Keys of best: the things a bag item can be good for.
-local PICKS = { "eat", "drink", "bandage", "healthstone", "healthPotion", "manaPotion" }
+local PICKS = { "eat", "drink", "bandage", "xp", "healthstone", "healthPotion", "manaPotion" }
 
 local MAX_ACCOUNT_MACROS = 120 -- the global of this name is missing on this client
 local QUESTION_MARK_ICON = 134400 -- with #showtooltip the macro shows the item's own icon
@@ -45,6 +46,7 @@ end
 ---@field manaPotion number
 ---@field wellFed boolean
 ---@field conjured boolean
+---@field xp boolean Forever's Well Fed XP Boost food and drink
 
 -- false marks an item with nothing to offer; nil means not parsed yet.
 local itemCache = {} ---@type table<number, BRItemInfo|false>
@@ -62,7 +64,7 @@ local function FromData(id)
     if not d then return nil end
     return {
         health = d[1], mana = d[2], bandage = d[3], healthstone = d[4], healthPotion = d[5], manaPotion = d[6],
-        wellFed = d[7], conjured = d[8],
+        wellFed = d[7], conjured = d[8], xp = d[9],
     }
 end
 
@@ -99,7 +101,7 @@ local function ParseTooltip(id, bag, slot)
     local text = table.concat(parts, "\n")
     local info = {
         health = 0, mana = 0, bandage = 0, healthstone = 0, healthPotion = 0, manaPotion = 0,
-        wellFed = false, conjured = false,
+        wellFed = false, conjured = false, xp = false,
     }
     local name = parts[1] or ""
     -- Food and drink require sitting; this keeps potions and healthstones out.
@@ -109,6 +111,7 @@ local function ParseTooltip(id, bag, slot)
         info.mana = Number(text:match("Restores ([%d%.,]+) mana")
             or text:match("Restores [%d%.,]+ health and ([%d%.,]+) mana"))
         info.wellFed = text:lower():find("well fed") ~= nil
+        info.xp = text:find("experience gained from kills is increased") ~= nil
     elseif name:find("Healthstone") then
         info.healthstone = Number(text:match("[Rr]estores ([%d%.,]+)"))
     elseif name:find("Potion") then
@@ -139,6 +142,9 @@ local function Amount(kind, info)
     if kind == "eat" or kind == "drink" then
         if info.wellFed and not db.buffFood then return 0 end
         return kind == "eat" and info.health or info.mana
+    elseif kind == "xp" then
+        -- The XP bonus is the same on all of them; the strongest restores the most.
+        return info.xp and info.health + info.mana or 0
     elseif kind == "healthstone" then
         return info.healthstone
     elseif kind == "healthPotion" then
@@ -324,7 +330,7 @@ local function Update(reason)
         local c1, c2 = CombatItems(k.key)
         -- A fixed icon would override #showtooltip, so only a fully empty macro gets one;
         -- a combat-only macro names the placeholder in its #showtooltip line instead.
-        local icon = not (b or c1) and C_Item.GetItemIconByID(k.placeholder) or nil
+        local icon = not (b or c1) and (k.icon or C_Item.GetItemIconByID(k.placeholder)) or nil
         SetMacro(k.macro, MacroBody(k, b, c1, c2, entering), icon)
     end
     if entering then dirty = true end -- restore the normal bodies after the fight

@@ -20,8 +20,9 @@ them from the macro window (`/macro`) to your action bars.
 | `BR Bandage` | The strongest bandage your First Aid allows            |
 | `BR XP Food` | The strongest food or drink with the Well Fed XP Boost |
 
-- Only items you can use count: food and drink above your level and bandages
-  above your First Aid skill are skipped.
+- Only items you can use count. The addon skips each item whose tooltip shows
+  a requirement you do not meet, such as food above your level or a bandage
+  above your First Aid skill.
 - Conjured food and water win over anything that restores the same or less.
   Food that restores mana as well counts for both macros. Remaining ties go
   to the smallest stack, so your bags clear out.

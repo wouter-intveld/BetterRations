@@ -53,6 +53,15 @@ local itemCache = {} ---@type table<number, BRItemInfo|false>
 local awaiting = {} -- item IDs whose data was requested from the server
 local awaitingSpell = {} -- spell ID of an item use effect requested from the server -> item ID
 
+-- Asks the server for an item's data once: every stack of the item, and
+-- every scan until it arrives, lands here.
+local function RequestItem(id)
+    if not awaiting[id] then
+        awaiting[id] = true
+        C_Item.RequestLoadItemDataByID(id)
+    end
+end
+
 local function Number(s)
     return s and tonumber((s:gsub(",", ""))) or 0
 end
@@ -72,12 +81,8 @@ end
 ---@return BRItemInfo|false|nil info false when the item has no use, nil when its data is not loaded yet
 local function ParseTooltip(id, bag, slot)
     if not C_Item.IsItemDataCachedByID(id) then
-        -- The tooltip would only say "Retrieving item information". Asked once:
-        -- every stack of the item, and every scan until it arrives, lands here.
-        if not awaiting[id] then
-            awaiting[id] = true
-            C_Item.RequestLoadItemDataByID(id)
-        end
+        -- The tooltip would only say "Retrieving item information".
+        RequestItem(id)
         return nil
     end
     -- Recipes quote the tooltip of what they make, so judge by item class first.
@@ -168,6 +173,46 @@ local records = {} -- kind -> that record, reused from scan to scan
 local seen = {} ---@type table<number, BRItemInfo> consumables in the bags right now
 local unresolved = 0 -- items the last scan could not read yet
 
+-- itemID -> whether the character meets every requirement on its tooltip.
+-- Wiped when level or skills may have changed.
+local meetsRequirements = {} ---@type table<number, boolean>
+
+local function IsRed(c)
+    return c and c.r > 0.99 and c.g < 0.2 and c.b < 0.2
+end
+
+-- The tooltip shows each requirement the character does not meet in red:
+-- level, First Aid skill, class, race, reputation. In any client language.
+---@return boolean|nil ok nil when the item data is not loaded yet
+local function MeetsRequirements(id)
+    local ok = meetsRequirements[id]
+    if ok ~= nil then return ok end
+    -- Data.lua items skip the tooltip parse, so their data may not be loaded.
+    if not C_Item.IsItemDataCachedByID(id) then
+        RequestItem(id)
+        return nil
+    end
+    local data = C_TooltipInfo.GetItemByID(id)
+    if not data or not data.lines then return nil end
+    ok = true
+    for _, l in ipairs(data.lines) do
+        if IsRed(l.leftColor) or IsRed(l.rightColor) then
+            ok = false
+            break
+        end
+    end
+    meetsRequirements[id] = ok
+    return ok
+end
+
+-- IsUsableItem alone lets some items through that the character cannot use.
+local function CanUse(id)
+    if not C_Item.IsUsableItem(id) then return false end
+    local ok = MeetsRequirements(id)
+    if ok == nil then unresolved = unresolved + 1 end
+    return ok == true
+end
+
 local function ScanBags()
     wipe(best)
     wipe(seen)
@@ -187,8 +232,7 @@ local function ScanBags()
         end
     end
     for id, info in pairs(seen) do
-        -- IsUsableItem covers the level requirement and First Aid skill.
-        if C_Item.IsUsableItem(id) then
+        if CanUse(id) then
             local count = C_Item.GetItemCount(id)
             for _, key in ipairs(PICKS) do
                 local amount = Amount(key, info)
@@ -514,13 +558,20 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "PLAYER_ENTERING_WORLD" and arg1 then
         -- On a cold login, items can read as unusable for a few seconds
         -- (level and skills not known yet); scan again once that settles.
-        C_Timer.After(5, function() RequestUpdate("login") end)
+        C_Timer.After(5, function()
+            wipe(meetsRequirements)
+            RequestUpdate("login")
+        end)
     end
     if event == "PLAYER_LEVEL_UP" or event == "PLAYER_CONTROL_GAINED"
         or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
         -- Usability lags a level-up, landing and coming back to life by a moment.
-        C_Timer.After(1, function() RequestUpdate(event) end)
+        C_Timer.After(1, function()
+            wipe(meetsRequirements)
+            RequestUpdate(event)
+        end)
         return
     end
+    if event == "SKILL_LINES_CHANGED" then wipe(meetsRequirements) end
     RequestUpdate(event)
 end)

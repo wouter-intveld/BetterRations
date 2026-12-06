@@ -36,6 +36,10 @@ them from the macro window (`/macro`) to your action bars.
   food or drink left.
 - Buff food and drink (Well Fed) are left out of `BR Eat` and `BR Drink`.
   Use `/br buff` to include them.
+- Zone food, such as Sweetpaw Jam (Mount Hyjal) or Westfall Stew, has a buff
+  that only works in its own zone. In that zone it counts as buff food, and
+  `BR XP Food` picks it first. Elsewhere every macro saves it and only uses it
+  when nothing else is left.
 - `BR XP Food` only uses food and drink that also give the Forever Well Fed
   XP Boost (5% more experience from kills). The XP bonus is the same on all
   of them, so it picks the one that restores the most health and mana.

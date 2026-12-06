@@ -47,6 +47,7 @@ end
 ---@field wellFed boolean
 ---@field conjured boolean
 ---@field xp boolean Forever's Well Fed XP Boost food and drink
+---@field wellFedMap number uiMapID where its Well Fed buff works (Sweetpaw Jam: Mount Hyjal), 0 when not zone-bound
 
 -- false marks an item with nothing to offer; nil means not parsed yet.
 local itemCache = {} ---@type table<number, BRItemInfo|false>
@@ -73,7 +74,7 @@ local function FromData(id)
     if not d then return nil end
     return {
         health = d[1], mana = d[2], bandage = d[3], healthstone = d[4], healthPotion = d[5], manaPotion = d[6],
-        wellFed = d[7], conjured = d[8], xp = d[9],
+        wellFed = d[7], conjured = d[8], xp = d[9], wellFedMap = d[10],
     }
 end
 
@@ -106,7 +107,7 @@ local function ParseTooltip(id, bag, slot)
     local text = table.concat(parts, "\n")
     local info = {
         health = 0, mana = 0, bandage = 0, healthstone = 0, healthPotion = 0, manaPotion = 0,
-        wellFed = false, conjured = false, xp = false,
+        wellFed = false, conjured = false, xp = false, wellFedMap = 0,
     }
     local name = parts[1] or ""
     -- Food and drink require sitting; this keeps potions and healthstones out.
@@ -143,9 +144,32 @@ end
 ---------------------------------------------------------------------------
 -- Picking the best item per kind
 ---------------------------------------------------------------------------
+-- Whether the player is in this map or in a map inside it, such as a cave.
+local function InMap(mapID)
+    local id = C_Map.GetBestMapForUnit("player")
+    while id and id ~= 0 do
+        if id == mapID then return true end
+        local m = C_Map.GetMapInfo(id)
+        id = m and m.parentMapID
+    end
+    return false
+end
+
+-- Zone food: 1 in its zone, where its buff works; -1 elsewhere, so it is
+-- kept for its zone and only used when nothing else is left. 0 for the rest.
+local function ZoneRank(info)
+    if info.wellFedMap == 0 then return 0 end
+    return InMap(info.wellFedMap) and 1 or -1
+end
+
+-- Zone food is buff food only in its zone.
+local function IsBuffFood(info)
+    return info.wellFed or ZoneRank(info) == 1
+end
+
 local function Amount(kind, info)
     if kind == "eat" or kind == "drink" then
-        if info.wellFed and not db.buffFood then return 0 end
+        if not db.buffFood and IsBuffFood(info) then return 0 end
         return kind == "eat" and info.health or info.mana
     elseif kind == "xp" then
         -- The XP bonus is the same on all of them; the strongest restores the most.
@@ -160,9 +184,10 @@ local function Amount(kind, info)
     return info.bandage
 end
 
--- Best = most restored; at equal strength conjured wins (it vanishes on
--- logout anyway), then the smallest stack.
-local function Better(amount, conjured, count, b)
+-- Best = zone food in its zone, then most restored; at equal strength
+-- conjured wins (it vanishes on logout anyway), then the smallest stack.
+local function Better(rank, amount, conjured, count, b)
+    if rank ~= b.rank then return rank > b.rank end
     if amount ~= b.amount then return amount > b.amount end
     if conjured ~= b.conjured then return conjured end
     return count < b.count
@@ -234,14 +259,15 @@ local function ScanBags()
     for id, info in pairs(seen) do
         if CanUse(id) then
             local count = C_Item.GetItemCount(id)
+            local rank = ZoneRank(info)
             for _, key in ipairs(PICKS) do
                 local amount = Amount(key, info)
                 if amount > 0 then
                     local cur = best[key]
-                    if not cur or Better(amount, info.conjured, count, cur) then
+                    if not cur or Better(rank, amount, info.conjured, count, cur) then
                         cur = cur or records[key] or {}
                         records[key] = cur
-                        cur.itemID, cur.amount, cur.conjured, cur.count = id, amount, info.conjured, count
+                        cur.itemID, cur.rank, cur.amount, cur.conjured, cur.count = id, rank, amount, info.conjured, count
                         best[key] = cur
                     end
                 end
@@ -523,7 +549,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
         for _, e in ipairs({
             "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP",
             "SKILL_LINES_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_CONTROL_GAINED",
-            "PLAYER_ALIVE", "PLAYER_UNGHOST",
+            "PLAYER_ALIVE", "PLAYER_UNGHOST", "ZONE_CHANGED_NEW_AREA",
             "ITEM_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT",
         }) do
             frame:RegisterEvent(e)

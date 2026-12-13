@@ -19,6 +19,7 @@ them from the macro window (`/macro`) to your action bars.
 | `BR Drink`   | The drink that restores the most mana                  |
 | `BR Bandage` | The strongest bandage your First Aid allows            |
 | `BR XP Food` | The strongest food or drink with the Well Fed XP Boost |
+| `BR Buff Food` | The buff food or drink with the biggest bonus to your chosen Well Fed stat |
 
 - Only items you can use count. The addon skips each item whose tooltip shows
   a requirement you do not meet, such as food above your level or a bandage
@@ -43,6 +44,12 @@ them from the macro window (`/macro`) to your action bars.
 - `BR XP Food` only uses food and drink that also give the Forever Well Fed
   XP Boost (5% more experience from kills). The XP bonus is the same on all
   of them, so it picks the one that restores the most health and mana.
+- `BR Buff Food` only uses food and drink that make you Well Fed. Choose the
+  stat in the settings or with `/br buffstat`. With a stat chosen, the macro
+  picks the biggest bonus to that stat. With `any`, the macro picks the buff
+  food that restores the most. A stat choice needs an English client.
+- On an English client the addon reads each item's tooltip, so items that
+  Forever changed, such as Undermine Clam Chowder, count as they are now.
 - Macros cannot change in combat, so they update when combat ends.
 - With nothing to use, the macro stays on your bar and says so when clicked.
 
@@ -51,6 +58,8 @@ them from the macro window (`/macro`) to your action bars.
 - `/br` - show the chosen items
 - `/br options` - open the settings (also under Options > AddOns)
 - `/br buff` - toggle buff food and drink
+- `/br buffstat <stat>` - set the Well Fed stat for `BR Buff Food`: any,
+  stamina, spirit, strength, agility, intellect, attack, spell, healing, mana
 - `/br healthstone` - toggle the healthstone in combat
 - `/br potions` - toggle potions in combat
 - `/br perf` - scan count, timing and memory

@@ -5,6 +5,21 @@ local DEFAULTS = {
     buffFood = false, -- allow Well Fed food and drink in the eat and drink macros
     healthstone = true, -- use a healthstone from the eat macro in combat
     potions = false, -- healing potion in BR Eat and mana potion in BR Drink, in combat
+    buffStat = "any", -- the Well Fed stat BR Buff Food looks for: a BUFF_STATS key
+}
+
+-- key: a word looked for in the Well Fed text, such as "gain 15 stamina".
+local BUFF_STATS = {
+    { key = "any", label = "Any" },
+    { key = "stamina", label = "Stamina" },
+    { key = "spirit", label = "Spirit" },
+    { key = "strength", label = "Strength" },
+    { key = "agility", label = "Agility" },
+    { key = "intellect", label = "Intellect" },
+    { key = "attack", label = "Attack power" },
+    { key = "spell", label = "Spell power" },
+    { key = "healing", label = "Healing" },
+    { key = "mana", label = "Mana regeneration" },
 }
 
 local KINDS = {
@@ -13,10 +28,11 @@ local KINDS = {
     { key = "drink", macro = "BR Drink", empty = "no drink", placeholder = 159 }, -- Refreshing Spring Water
     { key = "bandage", macro = "BR Bandage", empty = "no usable bandage", placeholder = 1251 }, -- Linen Bandage
     { key = "xp", macro = "BR XP Food", empty = "no XP food", icon = 894556 }, -- xp_icon, as on Well Fed XP Boost
+    { key = "buff", macro = "BR Buff Food", empty = "no buff food", icon = 136000 }, -- spell_misc_food, as on Well Fed
 }
 
 -- Keys of best: the things a bag item can be good for.
-local PICKS = { "eat", "drink", "bandage", "xp", "healthstone", "healthPotion", "manaPotion" }
+local PICKS = { "eat", "drink", "bandage", "xp", "buff", "healthstone", "healthPotion", "manaPotion" }
 
 local MAX_ACCOUNT_MACROS = 120 -- the global of this name is missing on this client
 local QUESTION_MARK_ICON = 134400 -- with #showtooltip the macro shows the item's own icon
@@ -48,6 +64,8 @@ end
 ---@field conjured boolean
 ---@field xp boolean Forever's Well Fed XP Boost food and drink
 ---@field wellFedMap number uiMapID where its Well Fed buff works (Sweetpaw Jam: Mount Hyjal), 0 when not zone-bound
+---@field buff string what Well Fed gives, lower case ("gain 15 stamina"); "" when unknown (Data.lua items)
+---@field buffAmount number the first number in buff, 0 when unknown
 
 -- false marks an item with nothing to offer; nil means not parsed yet.
 local itemCache = {} ---@type table<number, BRItemInfo|false>
@@ -74,7 +92,7 @@ local function FromData(id)
     if not d then return nil end
     return {
         health = d[1], mana = d[2], bandage = d[3], healthstone = d[4], healthPotion = d[5], manaPotion = d[6],
-        wellFed = d[7], conjured = d[8], xp = d[9], wellFedMap = d[10],
+        wellFed = d[7], conjured = d[8], xp = d[9], wellFedMap = d[10], buff = "", buffAmount = 0,
     }
 end
 
@@ -107,7 +125,7 @@ local function ParseTooltip(id, bag, slot)
     local text = table.concat(parts, "\n")
     local info = {
         health = 0, mana = 0, bandage = 0, healthstone = 0, healthPotion = 0, manaPotion = 0,
-        wellFed = false, conjured = false, xp = false, wellFedMap = 0,
+        wellFed = false, conjured = false, xp = false, wellFedMap = 0, buff = "", buffAmount = 0,
     }
     local name = parts[1] or ""
     -- Food and drink require sitting; this keeps potions and healthstones out.
@@ -116,7 +134,11 @@ local function ParseTooltip(id, bag, slot)
         -- Anchored on "Restores": Well Fed lines like "gain 8 mana every 5 seconds" also say mana.
         info.mana = Number(text:match("Restores ([%d%.,]+) mana")
             or text:match("Restores [%d%.,]+ health and ([%d%.,]+) mana"))
-        info.wellFed = text:lower():find("well fed") ~= nil
+        local lower = text:lower()
+        info.wellFed = lower:find("well fed") ~= nil
+        -- "...become well fed and gain 15 Stamina for 15 min."
+        info.buff = lower:match("well fed and (.-) for %d") or ""
+        info.buffAmount = Number(info.buff:match("([%d%.,]+)"))
         info.xp = text:find("experience gained from kills is increased") ~= nil
     elseif name:find("Healthstone") then
         info.healthstone = Number(text:match("[Rr]estores ([%d%.,]+)"))
@@ -136,9 +158,21 @@ local function ParseTooltip(id, bag, slot)
     return info
 end
 
+-- The tooltip parse reads English text only.
+local ENGLISH = GetLocale():sub(1, 2) == "en"
+
+-- On English clients the tooltip wins: Forever changes items (Undermine Clam
+-- Chowder gained Well Fed and an XP bonus) that Data.lua still has as before.
 ---@return BRItemInfo|false|nil
 local function ParseItem(id, bag, slot)
-    return FromData(id) or ParseTooltip(id, bag, slot)
+    local data = FromData(id)
+    if not ENGLISH then return data or ParseTooltip(id, bag, slot) end
+    local info = ParseTooltip(id, bag, slot)
+    -- false: no Consumable class or no amount found, as for raw fish; Data.lua knows those.
+    if info == false then return data or false end
+    -- The tooltip does not name the zone of zone food.
+    if info and data then info.wellFedMap = data.wellFedMap end
+    return info
 end
 
 ---------------------------------------------------------------------------
@@ -174,6 +208,12 @@ local function Amount(kind, info)
     elseif kind == "xp" then
         -- The XP bonus is the same on all of them; the strongest restores the most.
         return info.xp and info.health + info.mana or 0
+    elseif kind == "buff" then
+        if not IsBuffFood(info) then return 0 end
+        if db.buffStat == "any" then return info.health + info.mana end
+        if not info.buff:find(db.buffStat, 1, true) then return 0 end
+        -- The biggest buff first; the fraction breaks ties on what it restores.
+        return info.buffAmount + (info.health + info.mana) / 1e7
     elseif kind == "healthstone" then
         return info.healthstone
     elseif kind == "healthPotion" then
@@ -452,6 +492,16 @@ local function RegisterSettings()
     end
     Checkbox("buffFood", "Buff food and drink",
         "Let BR Eat and BR Drink use food and drink that make you Well Fed. Off keeps them for when you want the buff.")
+    local stat = Settings.RegisterProxySetting(category, "BR_buffStat", Settings.VarType.String, "Buff Food stat",
+        DEFAULTS.buffStat, function() return db.buffStat end, function(value)
+            db.buffStat = value
+            Update("settings")
+        end)
+    Settings.CreateDropdown(category, stat, function()
+        local container = Settings.CreateControlTextContainer()
+        for _, s in ipairs(BUFF_STATS) do container:Add(s.key, s.label) end
+        return container:GetData()
+    end, "The Well Fed stat BR Buff Food looks for. Any picks the strongest buff food. English clients only for a stat.")
     Checkbox("healthstone", "Healthstone in combat",
         "In combat, BR Eat uses your best healthstone instead of food.")
     Checkbox("potions", "Potions in combat",
@@ -471,6 +521,17 @@ SlashCmdList.BETTERRATIONS = function(msg)
         db.buffFood = not db.buffFood
         Print("buff food and drink " .. (db.buffFood and "on" or "off"))
         Update("buff")
+    elseif cmd == "buffstat" then
+        for _, s in ipairs(BUFF_STATS) do
+            if s.key == arg then db.buffStat = arg end
+        end
+        if db.buffStat ~= arg then
+            local keys = {}
+            for _, s in ipairs(BUFF_STATS) do keys[#keys + 1] = s.key end
+            Print("buff stats: " .. table.concat(keys, ", "))
+        end
+        Print("BR Buff Food stat: " .. db.buffStat)
+        Update("buffstat")
     elseif cmd == "healthstone" then
         db.healthstone = not db.healthstone
         Print("healthstone in combat " .. (db.healthstone and "on" or "off"))
@@ -508,7 +569,7 @@ SlashCmdList.BETTERRATIONS = function(msg)
             local b = best[k.key]
             local c1, c2 = CombatItems(k.key)
             if b then
-                Print(("%s: %s (%s, %d in bags)"):format(k.macro, Link(b.itemID), b.amount, b.count))
+                Print(("%s: %s (%g, %d in bags)"):format(k.macro, Link(b.itemID), b.amount, b.count))
             else
                 Print(k.macro .. ": " .. k.empty)
             end
@@ -526,6 +587,7 @@ SlashCmdList.BETTERRATIONS = function(msg)
         print("  /br options - open the settings")
         print("  /br perf - scan count, timing and memory; add reset to zero the counters")
         print("  /br buff - toggle Well Fed food and drink (now " .. (db.buffFood and "on" or "off") .. ")")
+        print("  /br buffstat <stat> - the Well Fed stat for BR Buff Food (now " .. db.buffStat .. ")")
         print("  /br healthstone - toggle the healthstone in combat (now " .. (db.healthstone and "on" or "off") .. ")")
         print("  /br potions - toggle potions in combat (now " .. (db.potions and "on" or "off") .. ")")
     end

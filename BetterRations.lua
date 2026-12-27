@@ -123,6 +123,10 @@ local function ParseTooltip(id, bag, slot)
         if l.leftText then parts[#parts + 1] = l.leftText end
     end
     local text = table.concat(parts, "\n")
+    -- The "Use:" line can still be missing here, even with the spell reported as
+    -- loaded. Every Data.lua item has one, so try again later: a result from this
+    -- tooltip would be cached for the whole session.
+    if (spellID or ns.DATA[id]) and not text:find("Use:", 1, true) then return nil end
     local info = {
         health = 0, mana = 0, bandage = 0, healthstone = 0, healthPotion = 0, manaPotion = 0,
         wellFed = false, conjured = false, xp = false, wellFedMap = 0, buff = "", buffAmount = 0,

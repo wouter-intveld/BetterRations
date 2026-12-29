@@ -4,15 +4,19 @@
 //
 //   bun tools/gen-data.js            (product defaults to wowf, the live Forever client)
 //   bun tools/gen-data.js <product>
+//   bun tools/gen-data.js --no-hotfixes
 //
 // Blizzard also changes amounts between builds with hotfixes, which wago.tools
 // leaves out of its tables. They come from the cache of the game this folder is
-// installed in, so log in to the game before running this.
+// installed in, so log in to the game before running this. Without them this
+// stops, unless --no-hotfixes says the amounts of the build itself will do.
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-const PRODUCT = process.argv[2] ?? "wowf";
+const args = process.argv.slice(2);
+const NO_HOTFIXES = args.includes("--no-hotfixes");
+const PRODUCT = args.find(a => !a.startsWith("--")) ?? "wowf";
 
 function parseCSV(text) {
     const rows = [];
@@ -124,14 +128,16 @@ const [items, sparse, itemEffects, links, buildEffects, misc, durations, spellTe
     table("SpellCastingRequirements", ["SpellID", "RequiredAreasID"]),
 ]);
 
-const hotfixes = hotfixCache();
-if (!hotfixes) console.warn(`no hotfix cache for ${BUILD}: amounts Blizzard changed since that build will be wrong`);
+const hotfixes = NO_HOTFIXES ? undefined : hotfixCache();
+if (!hotfixes && !NO_HOTFIXES) {
+    throw new Error(`no hotfix cache for ${BUILD}: log in to the game first, or pass --no-hotfixes for outdated amounts`);
+}
 const effects = hotfixes ? applyHotfixes(buildEffects, hotfixes) : buildEffects;
 const SOURCE = `${PRODUCT} ${BUILD} ${hotfixes ? "with" : "without"} hotfixes`;
 
 const CONSUMABLE = "0";
 const SUB = { potion: "1", food: "5", bandage: "7", other: "8" };
-const EFFECT = { applyAura: "6", heal: "10", energize: "30", triggerSpell: "64" };
+const EFFECT = { dummy: "3", applyAura: "6", heal: "10", energize: "30", triggerSpell: "64" };
 const AURA = {
     periodicHeal: "8", spellDamage: "13", periodicTrigger: "23", stat: "29", regen: "84", powerRegen: "85",
     attackPower: "99", healing: "135", wellFed: "227",
@@ -176,6 +182,13 @@ const regenTotal = (base, ms) => Math.floor(base * ms / 5200);
 // Instant heals roll base +- variance/2; rank by the low end, like the tooltip.
 // Variance is a float32 (0.2 reads 0.20000000298), which can land just below a whole number.
 const lowEnd = (base, variance) => Math.floor(base * (1 - variance / 2) + 1e-4);
+// Discolored potions take part of the heal back as damage over time. The data
+// has the percentage in a dummy effect, and only the text says what it is.
+function keptShare(spellID) {
+    if (!/suffer \$s2% of that amount/.test(description(spellID))) return 1;
+    const lost = effectsBySpell.get(spellID).find(e => e.Effect === EFFECT.dummy);
+    return 1 - Number(lost.EffectBasePointsF) / 100;
+}
 
 // The stat an effect of a Well Fed buff raises, as a BUFF_STATS key in
 // BetterRations.lua; undefined for the rest, such as armor or fishing skill.
@@ -217,7 +230,7 @@ function scan(spellID, info, depth = 0) {
                 } else if (/well fed/i.test(description(spellID))) addWellFed(info, e.EffectTriggerSpell);
             }
         } else if (e.Effect === EFFECT.heal) {
-            info.heal = Math.max(info.heal, lowEnd(base, Number(e.Variance)));
+            info.heal = Math.max(info.heal, lowEnd(base * keptShare(spellID), Number(e.Variance)));
         } else if (e.Effect === EFFECT.energize && e.EffectMiscValue_0 === "0") {
             info.energize = Math.max(info.energize, lowEnd(base, Number(e.Variance)));
         }
@@ -233,21 +246,22 @@ for (const item of items) {
     if (!spells || !s) continue;
     const info = { health: 0, mana: 0, periodic: 0, heal: 0, energize: 0, wellFed: false, wellFedMap: 0, buffs: {} };
     for (const sp of spells) scan(sp, info);
-    // Some food is filed under Other. Battleground rations are too, but those
-    // only work in their battleground, which the table cannot express.
-    const otherFood = item.SubclassID === SUB.other
-        && spells.some(sp => /seated/.test(description(sp)) && !areaBound.has(sp));
+    // Some food, bandages and potions are filed under Other. Battleground rations
+    // and potions are too, but those only work in their battleground, which the
+    // table cannot express.
+    const other = item.SubclassID === SUB.other && !spells.some(sp => areaBound.has(sp));
+    const otherText = other ? spells.map(sp => description(sp)).join("\n") : "";
     const row = [0, 0, 0, 0, 0, 0];
     const name = s.Display_lang ?? "";
     if (name.startsWith("Deprecated")) continue; // removed from the game, no one carries them
-    if (!consumable || item.SubclassID === SUB.food || otherFood) {
+    if (!consumable || item.SubclassID === SUB.food || /seated/.test(otherText)) {
         row[0] = info.health;
         row[1] = info.mana;
-    } else if (item.SubclassID === SUB.bandage) {
+    } else if (item.SubclassID === SUB.bandage || /^Heals \$o1 damage over/.test(otherText)) {
         row[2] = info.periodic;
     } else if (/Healthstone/.test(name)) { // English names are fine here: this runs offline
         row[3] = info.heal;
-    } else if (item.SubclassID === SUB.potion) {
+    } else if (item.SubclassID === SUB.potion || (other && /Potion$/.test(name))) {
         row[4] = info.heal;
         row[5] = info.energize;
     }

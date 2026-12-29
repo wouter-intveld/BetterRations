@@ -39,7 +39,8 @@ with `/use item:117`, is taken for its own and updated.
   over. Without a healthstone, or with one still on cooldown when the
   fight starts, it uses the potion straight away.
   Healthstones and potions are only used in combat, also when you have no
-  food or drink left.
+  food or drink left. Discolored healing potions count for what is left after
+  the damage they do, so a normal potion of the same level wins.
 - Buff food and drink (Well Fed) are left out of `BR Eat` and `BR Drink`.
   Use `/br buff` to include them.
 - Zone food, such as Sweetpaw Jam (Mount Hyjal) or Westfall Stew, has a buff
@@ -75,9 +76,11 @@ Potions are off by default.
 Items are recognised from a table built from the game's own data, so the
 addon works in every client language. Items missing from the table are read
 from their English tooltip, which only works on English clients. Battleground
-rations and food that restores a percentage of your health are not in the table.
+rations and potions, and food that restores a percentage of your health, are
+not in the table.
 
 To rebuild the table after a game patch or hotfix, log in to the game once and
 run `bun tools/gen-data.js` from the installed addon folder. The script reads
-hotfixed amounts from the game's cache. The first line of `Data.lua` names the
+hotfixed amounts from the game's cache, and stops when there is none for the
+latest build; `--no-hotfixes` builds the table without them. The first line of `Data.lua` names the
 game build and says whether hotfixes are included.

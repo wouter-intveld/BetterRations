@@ -79,7 +79,7 @@ ns.DATA = {
     [4592] = { 664, 0, 0, 0, 0, 0, true, false, true, 0, { attack = 10 } }, -- Longjaw Mud Snapper
     [4593] = { 664, 0, 0, 0, 0, 0, true, false, true, 0 }, -- Bristle Whisker Catfish
     [4594] = { 1054, 0, 0, 0, 0, 0, true, false, true, 0 }, -- Rockscale Cod
-    [4596] = { 0, 0, 0, 0, 187, 0, false, false, false, 0 }, -- Minor Discolored Healing Potion
+    [4596] = { 0, 0, 0, 0, 46, 0, false, false, false, 0 }, -- Minor Discolored Healing Potion
     [4599] = { 1673, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Cured Ham Steak
     [4601] = { 1673, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Soft Banana Bread
     [4602] = { 1673, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Moon Harvest Pumpkin
@@ -233,6 +233,8 @@ ns.DATA = {
     [18632] = { 1054, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Moonbrook Riot Taffy
     [18633] = { 294, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Styleen's Sour Suckerpop
     [18635] = { 1673, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Bellara's Nutterbar
+    [18839] = { 0, 0, 0, 0, 875, 0, false, false, false, 0 }, -- Combat Healing Potion
+    [18841] = { 0, 0, 0, 0, 0, 900, false, false, false, 0 }, -- Combat Mana Potion
     [19004] = { 0, 0, 0, 138, 0, 0, false, true, false, 0 }, -- Minor Healthstone
     [19005] = { 0, 0, 0, 150, 0, 0, false, true, false, 0 }, -- Minor Healthstone
     [19006] = { 0, 0, 0, 344, 0, 0, false, true, false, 0 }, -- Lesser Healthstone
@@ -288,17 +290,18 @@ ns.DATA = {
     [23684] = { 0, 0, 3130, 0, 0, 0, false, false, false, 0 }, -- Crystal Infused Bandage
     [206177] = { 72, 0, 0, 0, 0, 0, true, false, false, 0, { stamina = 2, spirit = 2 } }, -- Pine Nut Butter
     [231778] = { 0, 6132, 0, 0, 0, 0, false, true, false, 0 }, -- Mountain Spring Water
+    [232433] = { 0, 0, 3400, 0, 0, 0, false, false, false, 0 }, -- Dense Runecloth Bandage
     [232436] = { 2065, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Darkclaw Bisque
     [232438] = { 1338, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Smoked Redgill
     [238637] = { 2451, 0, 0, 0, 0, 0, true, false, false, 0, { strength = 25, stamina = 10 } }, -- Prowler Steak
     [238638] = { 2451, 0, 0, 0, 0, 0, true, false, false, 0, { agility = 25, stamina = 10 } }, -- Filet o' Flank
     [238639] = { 2451, 0, 0, 0, 0, 0, true, false, false, 0, { spell = 25, stamina = 10, healing = 55 } }, -- Sunrise Omelette
     [240945] = { 72, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Slice of Carrie's Apple Pie
-    [241650] = { 0, 0, 0, 0, 3281, 0, false, false, false, 0 }, -- Major Discolored Healing Potion
-    [247239] = { 0, 0, 0, 0, 375, 0, false, false, false, 0 }, -- Lesser Discolored Healing Potion
-    [247240] = { 0, 0, 0, 0, 750, 0, false, false, false, 0 }, -- Discolored Healing Potion
-    [247241] = { 0, 0, 0, 0, 1218, 0, false, false, false, 0 }, -- Greater Discolored Healing Potion
-    [247242] = { 0, 0, 0, 0, 1875, 0, false, false, false, 0 }, -- Superior Discolored Healing Potion
+    [241650] = { 0, 0, 0, 0, 820, 0, false, false, false, 0 }, -- Major Discolored Healing Potion
+    [247239] = { 0, 0, 0, 0, 93, 0, false, false, false, 0 }, -- Lesser Discolored Healing Potion
+    [247240] = { 0, 0, 0, 0, 187, 0, false, false, false, 0 }, -- Discolored Healing Potion
+    [247241] = { 0, 0, 0, 0, 304, 0, false, false, false, 0 }, -- Greater Discolored Healing Potion
+    [247242] = { 0, 0, 0, 0, 468, 0, false, false, false, 0 }, -- Superior Discolored Healing Potion
     [248613] = { 664, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Lightning in a Bottle
     [249796] = { 1673, 0, 0, 0, 0, 0, false, false, false, 0 }, -- Hyjal Berries
     [249865] = { 0, 183, 0, 0, 0, 0, true, false, true, 0, { healing = 2 } }, -- Peace Tea

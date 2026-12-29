@@ -271,11 +271,6 @@ end
 local function MeetsRequirements(id)
     local ok = meetsRequirements[id]
     if ok ~= nil then return ok end
-    -- Data.lua items skip the tooltip parse, so their data may not be loaded.
-    if not C_Item.IsItemDataCachedByID(id) then
-        RequestItem(id)
-        return nil
-    end
     local lines = LoadedLines(C_TooltipInfo.GetItemByID(id))
     if not lines then return nil end
     ok = true
@@ -292,6 +287,13 @@ end
 
 -- IsUsableItem alone lets some items through that the character cannot use.
 local function CanUse(id)
+    -- Data.lua items skip the tooltip parse, so their data may not be loaded.
+    -- Until it is, a no from IsUsableItem means nothing.
+    if not C_Item.IsItemDataCachedByID(id) then
+        RequestItem(id)
+        unresolved = unresolved + 1
+        return false
+    end
     if not C_Item.IsUsableItem(id) then return false end
     local ok = MeetsRequirements(id)
     if ok == nil then unresolved = unresolved + 1 end

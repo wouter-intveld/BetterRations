@@ -10,8 +10,10 @@ the game. A `/reload` does not pick up changes to the `.toc` file.
 
 ## What it does
 
-The addon creates four account-wide macros and keeps them up to date. Drag
-them from the macro window (`/macro`) to your action bars.
+The addon creates five account-wide macros and keeps them up to date. Drag
+them from the macro window (`/macro`) to your action bars. If you already have
+a macro of your own with one of these names, or edit one of these, the addon
+leaves it alone and tells you so. Rename or delete it to get the addon's macro.
 
 | Macro        | Uses                                                   |
 | ------------ | ------------------------------------------------------ |

@@ -362,8 +362,37 @@ end
 ---------------------------------------------------------------------------
 local dirty = false
 
--- icon is only given for empty macros; filled ones show their item via #showtooltip.
-local warnedNoSlot = false -- the message would otherwise repeat at every scan
+local warned = {} -- messages shown already; they would otherwise repeat at every scan
+
+local function WarnOnce(msg)
+    if not warned[msg] then Print(msg) end
+    warned[msg] = true
+end
+
+-- Every line MacroBody writes or wrote in an earlier version, with "item" for
+-- each item:<ID>. The /run lines are recognised by the addon's name instead.
+local OWN_LINES = {
+    ["#showtooltip"] = true,
+    ["#showtooltip [combat] item; item"] = true,
+    ["/use item"] = true,
+    ["/use [combat] item"] = true,
+    ["/use [combat] item; item"] = true,
+    ["/use [btn:2,@player][] item"] = true,
+    ["/castsequence reset=combat item, item"] = true,
+    ["/castsequence [combat] reset=combat item, item"] = true,
+    ["/castsequence [combat] reset=combat item, item; item"] = true,
+}
+
+-- Whether the addon wrote this macro. A player's macro can have the same name.
+local function IsOwnBody(body)
+    for line in body:gmatch("[^\r\n]+") do
+        local shape = line:gsub("%s+$", ""):gsub("item:%d+", "item")
+        if not OWN_LINES[shape] and not line:find("^/run .*print%(\"|cff%x+Better.*Rations.*: no ") then
+            return false
+        end
+    end
+    return true
+end
 
 -- GetMacroIndexByName also finds character macros (indexes past the account
 -- ones), and a player's own character macro of the same name is not ours.
@@ -376,13 +405,13 @@ local function AccountMacroIndex(name)
     return 0
 end
 
+-- icon is only given for empty macros; filled ones show their item via #showtooltip.
 local function SetMacro(name, body, icon)
     local index = AccountMacroIndex(name)
     if index == 0 then
         local accountMacros = GetNumMacros()
         if accountMacros >= MAX_ACCOUNT_MACROS then
-            if not warnedNoSlot then Print("no free account macro slot; delete one for the BR macros") end
-            warnedNoSlot = true
+            WarnOnce("no free account macro slot; delete one for the BR macros")
             return
         end
         CreateMacro(name, icon or QUESTION_MARK_ICON, body, nil)
@@ -390,6 +419,10 @@ local function SetMacro(name, body, icon)
         return
     end
     local _, storedIcon, storedBody = GetMacroInfo(index)
+    if not IsOwnBody(storedBody) then
+        WarnOnce(("your own macro %s is left alone; rename or delete it to let the addon use that name"):format(name))
+        return
+    end
     -- The client stores bodies with a trailing newline; compare without it.
     if storedBody:gsub("%s+$", "") ~= body or (icon and storedIcon ~= icon) then
         EditMacro(index, name, icon or QUESTION_MARK_ICON, body)
@@ -587,6 +620,7 @@ SlashCmdList.BETTERRATIONS = function(msg)
                 C_AddOnProfiler.GetAddOnMetric(ADDON, metric.PeakTime)))
         end
     elseif cmd == "" or cmd == "status" then
+        wipe(warned) -- asking for the status shows the warnings again
         Update("status")
         for _, k in ipairs(KINDS) do
             local b = best[k.key]

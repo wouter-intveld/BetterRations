@@ -376,30 +376,16 @@ local function WarnOnce(msg)
     warned[msg] = true
 end
 
--- Every line MacroBody writes or wrote in an earlier version, with "item" for
--- each item:<ID>. The /run lines are recognised by the addon's name instead.
-local OWN_LINES = {
-    ["#showtooltip"] = true,
-    ["#showtooltip [combat] item; item"] = true,
-    ["/use item"] = true,
-    ["/use [combat] item"] = true,
-    ["/use [combat] item; item"] = true,
-    ["/use [btn:2,@player][] item"] = true,
-    ["/castsequence reset=combat item, item"] = true,
-    ["/castsequence [combat] reset=combat item, item"] = true,
-    ["/castsequence [combat] reset=combat item, item; item"] = true,
-}
-
--- Whether the addon wrote this macro. A player's macro can have the same name.
-local function IsOwnBody(body)
-    for line in body:gmatch("[^\r\n]+") do
-        local shape = line:gsub("%s+$", ""):gsub("item:%d+", "item")
-        if not OWN_LINES[shape] and not line:find("^/run .*print%(\"|cff%x+Better.*Rations.*: no ") then
-            return false
-        end
-    end
-    return true
+-- A macro body without its item IDs and the addon's name, which earlier
+-- versions coloured differently.
+local function Shape(body)
+    return (body:gsub("%s+$", ""):gsub("item:%d+", "item"):gsub("|cff%x+Better|?r?Rations|?r?: ", ""))
 end
+
+-- The shape of every body MacroBody can write, filled in below it. A macro of
+-- another shape is the player's own, with the same name. Keep the shapes of
+-- earlier versions here when MacroBody changes; so far they are all the same.
+local ownShapes = {} ---@type table<string, boolean>
 
 -- GetMacroIndexByName also finds character macros (indexes past the account
 -- ones), and a player's own character macro of the same name is not ours.
@@ -426,7 +412,7 @@ local function SetMacro(name, body, icon)
         return
     end
     local _, storedIcon, storedBody = GetMacroInfo(index)
-    if not IsOwnBody(storedBody) then
+    if not ownShapes[Shape(storedBody)] then
         WarnOnce(("your own macro %s is left alone; rename or delete it to let the addon use that name"):format(name))
         return
     end
@@ -470,6 +456,21 @@ local function MacroBody(k, b, c1, c2, entering)
         return "#showtooltip\n/use item:" .. b.itemID
     end
     return ("/run print(\"%s: %s\")"):format(BRAND, k.empty)
+end
+
+do
+    local item = { itemID = 0 }
+    for _, k in ipairs(KINDS) do
+        for _, b in ipairs({ false, item }) do
+            ownShapes[Shape(MacroBody(k, b))] = true
+            if k.key == "eat" or k.key == "drink" then -- the kinds with CombatItems
+                for _, c2 in ipairs({ false, item }) do
+                    ownShapes[Shape(MacroBody(k, b, item, c2, false))] = true
+                    ownShapes[Shape(MacroBody(k, b, item, c2, true))] = true
+                end
+            end
+        end
+    end
 end
 
 -- A freshly crafted or looted item can be unreadable for a moment (its data

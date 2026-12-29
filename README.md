@@ -14,6 +14,8 @@ The addon creates five account-wide macros and keeps them up to date. Drag
 them from the macro window (`/macro`) to your action bars. If you already have
 a macro of your own with one of these names, or edit one of these, the addon
 leaves it alone and tells you so. Rename or delete it to get the addon's macro.
+Only a macro that reads exactly like one of the addon's, such as `#showtooltip`
+with `/use item:117`, is taken for its own and updated.
 
 | Macro        | Uses                                                   |
 | ------------ | ------------------------------------------------------ |

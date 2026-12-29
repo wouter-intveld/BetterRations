@@ -507,8 +507,11 @@ local Retry -- defined after Update; they call each other
 
 local function Update(reason)
     -- No macro edits in combat, and on a flight path or while dead items are
-    -- not usable, so a scan there would empty the macros. They run afterwards.
-    if InCombatLockdown() or UnitOnTaxi("player") or UnitIsDeadOrGhost("player") then
+    -- not usable, so a scan there would empty the macros. With the macro window
+    -- open, any edit wipes what the player typed there and did not save yet.
+    -- The update runs afterwards.
+    if InCombatLockdown() or UnitOnTaxi("player") or UnitIsDeadOrGhost("player")
+        or (MacroFrame and MacroFrame:IsShown()) then
         dirty = true
         return
     end
@@ -561,6 +564,12 @@ local function RequestUpdate(reason)
     pending, pendingReason = true, reason
     C_Timer.After(0.5, RunPending)
 end
+
+EventUtil.ContinueOnAddOnLoaded("Blizzard_MacroUI", function()
+    MacroFrame:HookScript("OnHide", function()
+        if dirty then RequestUpdate("macro window closed") end
+    end)
+end)
 
 
 ---------------------------------------------------------------------------
@@ -656,7 +665,7 @@ SlashCmdList.BETTERRATIONS = function(msg)
         Update("status")
         if dirty then -- Update left the scan for later
             local scanned = next(best) ~= nil
-            Print("cannot check your bags in combat, on a flight path or while dead"
+            Print("cannot check your bags in combat, on a flight path, while dead or with the macro window open"
                 .. (scanned and "; these are the last results" or ""))
             if not scanned then return end
         end

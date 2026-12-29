@@ -13,6 +13,8 @@
     "ITEM_CONJURED",
     "RETRIEVING_ITEM_INFO",
     "NUM_BAG_SLOTS",
+    "MacroFrame",
+    "EventUtil",
     "Settings"
   ]
 }

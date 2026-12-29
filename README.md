@@ -54,7 +54,9 @@ with `/use item:117`, is taken for its own and updated.
   stat in the settings or with `/br buffstat`. With a stat chosen, the macro
   picks the biggest bonus to that stat. With `any`, the macro picks the buff
   food that restores the most.
-- Macros cannot change in combat, so they update when combat ends.
+- Macros cannot change in combat, so they update when combat ends. They also
+  wait while the macro window is open, as an update would wipe text you have
+  not saved there.
 - With nothing to use, the macro stays on your bar and says so when clicked.
 
 ## Commands

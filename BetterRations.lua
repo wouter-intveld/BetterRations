@@ -357,7 +357,7 @@ local function OnCooldown(itemID)
 end
 
 -- What the macro uses in combat instead of food or drink: up to two items.
--- With two, the macro steps through them, healthstone first, then potion.
+-- With two, the macro steps through them, healthstone first, then potions.
 local function CombatItems(key)
     if key == "eat" then
         local stone, potion = best.healthstone, best.healthPotion
@@ -390,9 +390,14 @@ local function Shape(body)
 end
 
 -- The shape of every body MacroBody can write, filled in below it. A macro of
--- another shape is the player's own, with the same name. Keep the shapes of
--- earlier versions here when MacroBody changes; so far they are all the same.
-local ownShapes = {} ---@type table<string, boolean>
+-- another shape is the player's own, with the same name. The ones listed here
+-- are from earlier versions: add the old shape when MacroBody changes.
+local ownShapes = { ---@type table<string, boolean>
+    ["#showtooltip\n/castsequence reset=combat item, item"] = true,
+    ["#showtooltip\n/castsequence [combat] reset=combat item, item; item"] = true,
+    ["#showtooltip [combat] item; item\n/castsequence [combat] reset=combat item, item\n"
+        .. "/run if not InCombatLockdown() then print(\"no food\") end"] = true,
+}
 
 -- GetMacroIndexByName also finds character macros (indexes past the account
 -- ones), and a player's own character macro of the same name is not ours.
@@ -438,24 +443,26 @@ end
 -- The macro for one kind: b its best item out of combat, c1 and c2 what it uses
 -- in combat (CombatItems), entering true as combat starts. The client does not
 -- redraw a macro's icon when combat starts, so [combat] icons stay on the
--- out-of-combat item: entering combat swaps in combat-only bodies.
+-- out-of-combat item: entering combat names the combat item in #showtooltip.
+-- What it uses stays behind [combat], as this body can outlast the fight: it is
+-- only replaced a moment after coming back to life or logging in.
 local function MacroBody(k, b, c1, c2, entering)
-    if entering and c1 and c2 then
-        return ("#showtooltip\n/castsequence reset=combat item:%d, item:%d"):format(c1.itemID, c2.itemID)
-    elseif entering and c1 then
-        return "#showtooltip\n/use item:" .. c1.itemID
-    elseif c1 and c2 and b then
-        return ("#showtooltip\n/castsequence [combat] reset=combat item:%d, item:%d; item:%d"):format(
-            c1.itemID, c2.itemID, b.itemID)
-    elseif c1 and c2 then
+    if c1 then
+        local show = "#showtooltip"
+        if entering then
+            show = "#showtooltip item:" .. c1.itemID
+        elseif not b then
+            show = ("#showtooltip [combat] item:%d; item:%d"):format(c1.itemID, k.placeholder)
+        end
+        local use = "/use [combat] item:" .. c1.itemID
+        if c2 then
+            -- After its last step the sequence is back at the used-up healthstone and
+            -- does nothing until the fight ends, hence the potion three times.
+            use = ("/castsequence [combat] reset=combat item:%d, item:%d, item:%d, item:%d"):format(
+                c1.itemID, c2.itemID, c2.itemID, c2.itemID)
+        end
         -- Without food or drink the combat items stay combat-only.
-        return ("#showtooltip [combat] item:%d; item:%d\n/castsequence [combat] reset=combat item:%d, item:%d\n%s"):format(
-            c1.itemID, k.placeholder, c1.itemID, c2.itemID, MissingLine(k))
-    elseif c1 and b then
-        return ("#showtooltip\n/use [combat] item:%d; item:%d"):format(c1.itemID, b.itemID)
-    elseif c1 then
-        return ("#showtooltip [combat] item:%d; item:%d\n/use [combat] item:%d\n%s"):format(
-            c1.itemID, k.placeholder, c1.itemID, MissingLine(k))
+        return show .. "\n" .. use .. (b and "; item:" .. b.itemID or "\n" .. MissingLine(k))
     elseif b and k.key == "bandage" then
         -- Right-click always bandages yourself; left-click keeps the usual target.
         return "#showtooltip\n/use [btn:2,@player][] item:" .. b.itemID

@@ -34,8 +34,9 @@ with `/use item:117`, is taken for its own and updated.
 - In combat, `BR Eat` uses your best healthstone instead of food. With
   potions turned on, `BR Drink` uses your best mana potion, and `BR Eat`
   steps through healthstone and healing potion: the first press in a fight
-  uses the stone, the second the potion, and the order starts over when the
-  fight ends. Without a healthstone, or with one still on cooldown when the
+  uses the stone, the next three a potion each time it is off cooldown. After
+  that the macro does nothing until the fight ends, which starts the order
+  over. Without a healthstone, or with one still on cooldown when the
   fight starts, it uses the potion straight away.
   Healthstones and potions are only used in combat, also when you have no
   food or drink left.

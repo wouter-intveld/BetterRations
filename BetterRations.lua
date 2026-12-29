@@ -20,7 +20,6 @@ local BUFF_STATS = {
     { key = "attack", label = "Attack power" },
     { key = "spell", label = "Spell power" },
     { key = "healing", label = "Healing" },
-    { key = "mana", label = "Mana regeneration" },
 }
 
 local KINDS = {
@@ -679,6 +678,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
         for k, v in pairs(DEFAULTS) do
             if db[k] == nil then db[k] = v end
         end
+        if db.buffStat == "mana" then db.buffStat = DEFAULTS.buffStat end -- an option of earlier versions
         frame:UnregisterEvent("ADDON_LOADED")
         RegisterSettings()
         for _, e in ipairs({

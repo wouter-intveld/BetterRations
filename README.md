@@ -61,7 +61,7 @@ with `/use item:117`, is taken for its own and updated.
 - `/br options` - open the settings (also under Options > AddOns)
 - `/br buff` - toggle buff food and drink
 - `/br buffstat <stat>` - set the Well Fed stat for `BR Buff Food`: any,
-  stamina, spirit, strength, agility, intellect, attack, spell, healing, mana
+  stamina, spirit, strength, agility, intellect, attack, spell, healing
 - `/br healthstone` - toggle the healthstone in combat
 - `/br potions` - toggle potions in combat
 - `/br perf` - scan count, timing and memory

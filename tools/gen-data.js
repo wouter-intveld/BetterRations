@@ -123,7 +123,6 @@ function buffStat(e) {
         case AURA.attackPower: return "attack";
         case AURA.spellDamage: return "spell";
         case AURA.healing: return "healing";
-        case AURA.powerRegen: return e.EffectMiscValue_0 === "0" ? "mana" : undefined;
     }
 }
 

@@ -70,7 +70,7 @@ end
 -- false marks an item with nothing to offer; nil means not parsed yet.
 local itemCache = {} ---@type table<number, BRItemInfo|false>
 local awaiting = {} -- item IDs whose data was requested from the server
-local awaitingSpell = {} -- spell ID of an item use effect requested from the server -> item ID
+local awaitingSpell = {} -- spell IDs of item use effects requested from the server
 local giveUpAt = {} -- item ID -> when to stop waiting for its "Use:" line
 local USE_LINE_WAIT = 120 -- seconds; the retries (RETRIES) take 127
 local NO_BUFFS = {}
@@ -124,7 +124,7 @@ local function ParseTooltip(id, bag, slot)
     local _, spellID = C_Item.GetItemSpell(id)
     if spellID and not C_Spell.IsSpellDataCached(spellID) then
         if not awaitingSpell[spellID] then
-            awaitingSpell[spellID] = id
+            awaitingSpell[spellID] = true
             C_Spell.RequestLoadSpellData(spellID)
         end
         return nil
@@ -215,38 +215,44 @@ local function ZoneRank(info)
 end
 
 -- Zone food is buff food only in its zone.
-local function IsBuffFood(info)
-    return info.wellFed or ZoneRank(info) == 1
+local function IsBuffFood(info, rank)
+    return info.wellFed or rank == 1
 end
 
-local function Amount(kind, info)
+-- How good an item is for a kind, 0 when it is no use for it under the current
+-- settings. rank is its ZoneRank.
+---@return number amount
+---@return number|nil tiebreak decides between equal amounts, higher first
+local function Amount(kind, info, rank)
     if kind == "eat" or kind == "drink" then
-        if not db.buffFood and IsBuffFood(info) then return 0 end
+        if not db.buffFood and IsBuffFood(info, rank) then return 0 end
         return kind == "eat" and info.health or info.mana
     elseif kind == "xp" then
         -- The XP bonus is the same on all of them; the strongest restores the most.
         return info.xp and info.health + info.mana or 0
     elseif kind == "buff" then
-        if not IsBuffFood(info) then return 0 end
-        if db.buffStat == "any" then return info.health + info.mana end
-        local buff = info.buffs[db.buffStat]
-        -- The biggest buff first; the fraction breaks ties on what it restores.
-        return buff and buff + (info.health + info.mana) / 1e7 or 0
+        if not IsBuffFood(info, rank) then return 0 end
+        local restores = info.health + info.mana
+        if db.buffStat == "any" then return restores end
+        return info.buffs[db.buffStat] or 0, restores
+    elseif kind == "bandage" then
+        return info.bandage
     elseif kind == "healthstone" then
-        return info.healthstone
+        return db.healthstone and info.healthstone or 0
     elseif kind == "healthPotion" then
         return db.potions and info.healthPotion or 0
     elseif kind == "manaPotion" then
         return db.potions and info.manaPotion or 0
     end
-    return info.bandage
+    return 0
 end
 
--- Best = zone food in its zone, then most restored; at equal strength
--- conjured wins (it vanishes on logout anyway), then the smallest stack.
-local function Better(rank, amount, conjured, stack, b)
+-- Best = zone food in its zone, then most restored or the biggest buff; at equal
+-- strength conjured wins (it vanishes on logout anyway), then the smallest stack.
+local function Better(rank, amount, tiebreak, conjured, stack, b)
     if rank ~= b.rank then return rank > b.rank end
     if amount ~= b.amount then return amount > b.amount end
+    if tiebreak ~= b.tiebreak then return tiebreak > b.tiebreak end
     if conjured ~= b.conjured then return conjured end
     return stack < b.stack
 end
@@ -328,14 +334,15 @@ local function ScanBags()
             local count, stack = C_Item.GetItemCount(id), smallest[id]
             local rank = ZoneRank(info)
             for _, key in ipairs(PICKS) do
-                local amount = Amount(key, info)
+                local amount, tiebreak = Amount(key, info, rank)
+                tiebreak = tiebreak or 0
                 if amount > 0 then
                     local cur = best[key]
-                    if not cur or Better(rank, amount, info.conjured, stack, cur) then
+                    if not cur or Better(rank, amount, tiebreak, info.conjured, stack, cur) then
                         cur = cur or records[key] or {}
                         records[key] = cur
                         cur.itemID, cur.rank, cur.amount, cur.conjured = id, rank, amount, info.conjured
-                        cur.count, cur.stack = count, stack
+                        cur.tiebreak, cur.count, cur.stack = tiebreak, count, stack
                         best[key] = cur
                     end
                 end
@@ -344,24 +351,23 @@ local function ScanBags()
     end
 end
 
--- What the macro uses in combat instead of food or drink: up to two items.
--- With two, the macro steps through them, healthstone first, then potion.
 local function OnCooldown(itemID)
     local start, duration = C_Container.GetItemCooldown(itemID)
     -- Up to a global cooldown counts as ready: it is over by the next press.
     return duration > 1.5 and start + duration > GetTime()
 end
 
+-- What the macro uses in combat instead of food or drink: up to two items.
+-- With two, the macro steps through them, healthstone first, then potion.
 local function CombatItems(key)
     if key == "eat" then
-        local stone = db.healthstone and best.healthstone or nil
-        local potion = db.potions and best.healthPotion or nil
+        local stone, potion = best.healthstone, best.healthPotion
         -- /castsequence only moves on when a step succeeds, so a stone still
         -- cooling down from the last fight would keep the potion out of reach.
         if stone and potion and OnCooldown(stone.itemID) then stone = nil end
         return stone or potion, stone and potion or nil
     elseif key == "drink" then
-        return db.potions and best.manaPotion or nil, nil
+        return best.manaPotion, nil
     end
     return nil, nil
 end
@@ -694,8 +700,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
         return
     end
     if event == "SPELL_DATA_LOAD_RESULT" then
-        local id = awaitingSpell[arg1]
-        if id then
+        if awaitingSpell[arg1] then
             awaitingSpell[arg1] = nil
             if arg2 then RequestUpdate(event) end -- else the next retry asks again
         end

@@ -96,6 +96,16 @@ local function FromData(id)
     }
 end
 
+-- The tooltip's lines, or nil while the item is still loading. That can also
+-- happen when the client reports the item as cached.
+local function LoadedLines(data)
+    if not data or not data.lines then return nil end
+    for _, l in ipairs(data.lines) do
+        if l.leftText == RETRIEVING_ITEM_INFO then return nil end
+    end
+    return data.lines
+end
+
 -- Fallback for items Data.lua does not know, from the English tooltip.
 ---@return BRItemInfo|false|nil info false when the item has no use, nil when its data is not loaded yet
 local function ParseTooltip(id, bag, slot)
@@ -116,17 +126,18 @@ local function ParseTooltip(id, bag, slot)
         end
         return nil
     end
-    local data = C_TooltipInfo.GetBagItem(bag, slot)
-    if not data or not data.lines then return nil end
+    local lines = LoadedLines(C_TooltipInfo.GetBagItem(bag, slot))
+    if not lines then return nil end
     local parts = {}
-    for _, l in ipairs(data.lines) do
+    for _, l in ipairs(lines) do
         if l.leftText then parts[#parts + 1] = l.leftText end
     end
     local text = table.concat(parts, "\n")
     -- The "Use:" line can still be missing here, even with the spell reported as
     -- loaded. Every Data.lua item has one, so try again later: a result from this
     -- tooltip would be cached for the whole session.
-    if (spellID or ns.DATA[id]) and not text:find("Use:", 1, true) then return nil end
+    -- Its text can be missing as well.
+    if (spellID or ns.DATA[id]) and not text:find("Use: *%S") then return nil end
     local info = {
         health = 0, mana = 0, bandage = 0, healthstone = 0, healthPotion = 0, manaPotion = 0,
         wellFed = false, conjured = false, xp = false, wellFedMap = 0, buff = "", buffAmount = 0,
@@ -167,13 +178,14 @@ local ENGLISH = GetLocale():sub(1, 2) == "en"
 
 -- On English clients the tooltip wins: Forever changes items (Undermine Clam
 -- Chowder gained Well Fed and an XP bonus) that Data.lua still has as before.
----@return BRItemInfo|false|nil
+---@return BRItemInfo|false|nil info
+---@return boolean|nil unsure true when the tooltip gave nothing where Data.lua does: read it again next scan
 local function ParseItem(id, bag, slot)
     local data = FromData(id)
     if not ENGLISH then return data or ParseTooltip(id, bag, slot) end
     local info = ParseTooltip(id, bag, slot)
     -- false: no Consumable class or no amount found, as for raw fish; Data.lua knows those.
-    if info == false then return data or false end
+    if info == false then return data or false, data ~= nil end
     -- The tooltip does not name the zone of zone food.
     if info and data then info.wellFedMap = data.wellFedMap end
     return info
@@ -242,7 +254,7 @@ local records = {} -- kind -> that record, reused from scan to scan
 local seen = {} ---@type table<number, BRItemInfo> consumables in the bags right now
 local unresolved = 0 -- items the last scan could not read yet
 
--- itemID -> whether the character meets every requirement on its tooltip.
+-- itemID -> true once the character meets every requirement on its tooltip.
 -- Wiped when level or skills may have changed.
 local meetsRequirements = {} ---@type table<number, boolean>
 
@@ -261,16 +273,17 @@ local function MeetsRequirements(id)
         RequestItem(id)
         return nil
     end
-    local data = C_TooltipInfo.GetItemByID(id)
-    if not data or not data.lines then return nil end
+    local lines = LoadedLines(C_TooltipInfo.GetItemByID(id))
+    if not lines then return nil end
     ok = true
-    for _, l in ipairs(data.lines) do
+    for _, l in ipairs(lines) do
         if IsRed(l.leftColor) or IsRed(l.rightColor) then
             ok = false
             break
         end
     end
-    meetsRequirements[id] = ok
+    -- A red line can be temporary, so only a yes is remembered.
+    if ok then meetsRequirements[id] = true end
     return ok
 end
 
@@ -292,8 +305,9 @@ local function ScanBags()
             if id then
                 local info = itemCache[id] ---@type BRItemInfo|false|nil
                 if info == nil then
-                    info = ParseItem(id, bag, slot)
-                    itemCache[id] = info
+                    local unsure
+                    info, unsure = ParseItem(id, bag, slot)
+                    if not unsure then itemCache[id] = info end
                     if info == nil then unresolved = unresolved + 1 end
                 end
                 if info then seen[id] = info end
@@ -418,11 +432,11 @@ local function MacroBody(k, b, c1, c2, entering)
 end
 
 -- A freshly crafted or looted item can be unreadable for a moment (its data
--- or its spell not loaded yet). A scan that hit one is retried a few times,
--- one retry timer at a time.
-local RETRIES = 3
+-- or its spell not loaded yet). A scan that hit one is retried after 1, 2, 4...
+-- seconds, about two minutes in all. Something new in the bags starts over at 1.
+local RETRIES = 7
 local retriesLeft = 0
-local retryPending = false
+local retryTimer, retryAt -- the next retry and when it is due
 local Retry -- defined after Update; they call each other
 
 local function Update(reason)
@@ -452,15 +466,19 @@ local function Update(reason)
     perf.scans = perf.scans + 1
     perf.last, perf.lastKB, perf.lastReason = ms, collectgarbage("count") - kb0, reason
     if ms > perf.slowest then perf.slowest, perf.slowestReason = ms, reason end
-    if unresolved > 0 and retriesLeft > 0 and not retryPending then
-        retriesLeft = retriesLeft - 1
-        retryPending = true
-        C_Timer.After(1, Retry)
+    if unresolved > 0 and retriesLeft > 0 then
+        local delay = 2 ^ (RETRIES - retriesLeft)
+        if not retryTimer or GetTime() + delay < retryAt then
+            if retryTimer then retryTimer:Cancel() end
+            retriesLeft = retriesLeft - 1
+            retryAt = GetTime() + delay
+            retryTimer = C_Timer.NewTimer(delay, Retry)
+        end
     end
 end
 
 function Retry()
-    retryPending = false
+    retryTimer = nil
     Update("retry")
 end
 
@@ -626,7 +644,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
         -- Other addons request item data too; only act on our own requests.
         if awaiting[arg1] then
             awaiting[arg1] = nil
-            if arg2 then RequestUpdate(event) else itemCache[arg1] = false end
+            if arg2 then RequestUpdate(event) end -- else the next retry asks again
         end
         return
     end
@@ -634,8 +652,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
         local id = awaitingSpell[arg1]
         if id then
             awaitingSpell[arg1] = nil
-            -- A failed load would only be requested again by the next scan, forever.
-            if arg2 then RequestUpdate(event) else itemCache[id] = false end
+            if arg2 then RequestUpdate(event) end -- else the next retry asks again
         end
         return
     end

@@ -11,6 +11,7 @@
     "SLASH_BETTERRATIONS2",
     "SlashCmdList",
     "ITEM_CONJURED",
+    "RETRIEVING_ITEM_INFO",
     "NUM_BAG_SLOTS",
     "Settings"
   ]

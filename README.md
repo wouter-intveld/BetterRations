@@ -44,7 +44,7 @@ with `/use item:117`, is taken for its own and updated.
   Use `/br buff` to include them.
 - Zone food, such as Sweetpaw Jam (Mount Hyjal) or Westfall Stew, has a buff
   that only works in its own zone. In that zone it counts as buff food, and
-  `BR XP Food` picks it first. Elsewhere every macro saves it and only uses it
+  `BR XP Food` picks it first, as does `BR Buff Food` with `any`. Elsewhere every macro saves it and only uses it
   when nothing else is left.
 - `BR XP Food` only uses food and drink that also give the Forever Well Fed
   XP Boost (5% more experience from kills). The XP bonus is the same on all

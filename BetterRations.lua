@@ -213,6 +213,13 @@ local function ZoneRank(info)
     return InMap(info.wellFedMap) and 1 or -1
 end
 
+-- In its zone, zone food only goes first where its buff counts. Elsewhere it is
+-- kept in every kind.
+local function KindRank(kind, rank)
+    if rank == 1 and kind ~= "xp" and kind ~= "buff" then return 0 end
+    return rank
+end
+
 -- Zone food is buff food only in its zone.
 local function IsBuffFood(info, rank)
     return info.wellFed or rank == 1
@@ -246,7 +253,7 @@ local function Amount(kind, info, rank)
     return 0
 end
 
--- Best = zone food in its zone, then most restored or the biggest buff; at equal
+-- Best = the higher rank (KindRank), then most restored or the biggest buff; at equal
 -- strength conjured wins (it vanishes on logout anyway), then the smallest stack.
 local function Better(rank, amount, tiebreak, conjured, stack, b)
     if rank ~= b.rank then return rank > b.rank end
@@ -336,11 +343,11 @@ local function ScanBags()
                 local amount, tiebreak = Amount(key, info, rank)
                 tiebreak = tiebreak or 0
                 if amount > 0 then
-                    local cur = best[key]
-                    if not cur or Better(rank, amount, tiebreak, info.conjured, stack, cur) then
+                    local cur, kindRank = best[key], KindRank(key, rank)
+                    if not cur or Better(kindRank, amount, tiebreak, info.conjured, stack, cur) then
                         cur = cur or records[key] or {}
                         records[key] = cur
-                        cur.itemID, cur.rank, cur.amount, cur.conjured = id, rank, amount, info.conjured
+                        cur.itemID, cur.rank, cur.amount, cur.conjured = id, kindRank, amount, info.conjured
                         cur.tiebreak, cur.count, cur.stack = tiebreak, count, stack
                         best[key] = cur
                     end

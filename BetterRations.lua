@@ -244,16 +244,17 @@ end
 
 -- Best = zone food in its zone, then most restored; at equal strength
 -- conjured wins (it vanishes on logout anyway), then the smallest stack.
-local function Better(rank, amount, conjured, count, b)
+local function Better(rank, amount, conjured, stack, b)
     if rank ~= b.rank then return rank > b.rank end
     if amount ~= b.amount then return amount > b.amount end
     if conjured ~= b.conjured then return conjured end
-    return count < b.count
+    return stack < b.stack
 end
 
 local best = {}    -- kind -> the record of its best item, this scan
 local records = {} -- kind -> that record, reused from scan to scan
 local seen = {} ---@type table<number, BRItemInfo> consumables in the bags right now
+local smallest = {} ---@type table<number, number> itemID -> the size of its smallest stack
 local unresolved = 0 -- items the last scan could not read yet
 
 -- itemID -> true once the character meets every requirement on its tooltip.
@@ -300,6 +301,7 @@ end
 local function ScanBags()
     wipe(best)
     wipe(seen)
+    wipe(smallest)
     unresolved = 0
     for bag = 0, NUM_BAG_SLOTS do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
@@ -311,22 +313,27 @@ local function ScanBags()
                     itemCache[id] = info
                     if info == nil then unresolved = unresolved + 1 end
                 end
-                if info then seen[id] = info end
+                if info then
+                    seen[id] = info
+                    local stack = C_Container.GetContainerItemInfo(bag, slot).stackCount
+                    smallest[id] = math.min(stack, smallest[id] or stack)
+                end
             end
         end
     end
     for id, info in pairs(seen) do
         if CanUse(id) then
-            local count = C_Item.GetItemCount(id)
+            local count, stack = C_Item.GetItemCount(id), smallest[id]
             local rank = ZoneRank(info)
             for _, key in ipairs(PICKS) do
                 local amount = Amount(key, info)
                 if amount > 0 then
                     local cur = best[key]
-                    if not cur or Better(rank, amount, info.conjured, count, cur) then
+                    if not cur or Better(rank, amount, info.conjured, stack, cur) then
                         cur = cur or records[key] or {}
                         records[key] = cur
-                        cur.itemID, cur.rank, cur.amount, cur.conjured, cur.count = id, rank, amount, info.conjured, count
+                        cur.itemID, cur.rank, cur.amount, cur.conjured = id, rank, amount, info.conjured
+                        cur.count, cur.stack = count, stack
                         best[key] = cur
                     end
                 end

@@ -36,7 +36,14 @@ async function download(path) {
 const BUILD = (await (await download("api/builds")).json())[PRODUCT]?.[0]?.version;
 if (!BUILD) throw new Error(`wago.tools has no builds for product ${PRODUCT}`);
 
-const table = async name => parseCSV(await (await download(`db2/${name}/csv?build=${BUILD}`)).text());
+// columns: the ones used below. A renamed one would otherwise end up as wrong amounts.
+async function table(name, columns) {
+    const rows = parseCSV(await (await download(`db2/${name}/csv?build=${BUILD}`)).text());
+    if (!rows.length) throw new Error(`${name}: no rows`);
+    const missing = columns.filter(c => !(c in rows[0]));
+    if (missing.length) throw new Error(`${name}: no column ${missing.join(", ")}`);
+    return rows;
+}
 
 function group(rows, key) {
     const m = new Map();
@@ -47,9 +54,18 @@ function group(rows, key) {
     return m;
 }
 
-const [items, sparse, itemEffects, links, effects, misc, durations, spellTexts, requirements] = await Promise.all(
-    ["Item", "ItemSparse", "ItemEffect", "ItemXItemEffect", "SpellEffect", "SpellMisc", "SpellDuration", "Spell",
-        "SpellCastingRequirements"].map(table));
+const [items, sparse, itemEffects, links, effects, misc, durations, spellTexts, requirements] = await Promise.all([
+    table("Item", ["ID", "ClassID", "SubclassID"]),
+    table("ItemSparse", ["ID", "Display_lang", "Flags_0"]),
+    table("ItemEffect", ["ID", "SpellID", "TriggerType"]),
+    table("ItemXItemEffect", ["ItemID", "ItemEffectID"]),
+    table("SpellEffect", ["SpellID", "Effect", "EffectAura", "EffectBasePointsF", "EffectMiscValue_0",
+        "EffectTriggerSpell", "EffectAuraPeriod", "Variance"]),
+    table("SpellMisc", ["SpellID", "DurationIndex"]),
+    table("SpellDuration", ["ID", "Duration"]),
+    table("Spell", ["ID", "Description_lang", "AuraDescription_lang"]),
+    table("SpellCastingRequirements", ["SpellID", "RequiredAreasID"]),
+]);
 
 const CONSUMABLE = "0";
 const SUB = { potion: "1", food: "5", bandage: "7", other: "8" };
@@ -173,6 +189,9 @@ for (const item of items) {
     } else if (item.SubclassID === SUB.potion) {
         row[4] = info.heal;
         row[5] = info.energize;
+    }
+    if (![...row, ...Object.values(info.buffs)].every(Number.isFinite)) {
+        throw new Error(`item ${item.ID} (${name}): bad amount in ${JSON.stringify({ row, buffs: info.buffs })}`);
     }
     if (row.every(v => v === 0)) continue;
     const conjured = (Number(s.Flags_0) & ITEM_FLAG_CONJURED) !== 0;

@@ -22,6 +22,8 @@ local BUFF_STATS = {
     { key = "healing", label = "Healing" },
 }
 
+-- empty is part of the saved macros: when changing one, add the old shape to
+-- ownShapes, or the macros that hold it count as the player's own.
 local KINDS = {
     -- placeholder: an item whose icon the empty macro shows; icon: an icon file to show instead
     { key = "eat", macro = "BR Eat", empty = "no food", placeholder = 4540 }, -- Tough Hunk of Bread
@@ -587,7 +589,7 @@ local function RegisterSettings()
         local container = Settings.CreateControlTextContainer()
         for _, s in ipairs(BUFF_STATS) do container:Add(s.key, s.label) end
         return container:GetData()
-    end, "The Well Fed stat BR Buff Food looks for. Any picks the strongest buff food.")
+    end, "The Well Fed stat BR Buff Food looks for. Any picks the buff food that restores the most.")
     Checkbox("healthstone", "Healthstone in combat",
         "In combat, BR Eat uses your best healthstone instead of food.")
     Checkbox("potions", "Potions in combat",
@@ -652,6 +654,12 @@ SlashCmdList.BETTERRATIONS = function(msg)
     elseif cmd == "" or cmd == "status" then
         wipe(warned) -- asking for the status shows the warnings again
         Update("status")
+        if dirty then -- Update left the scan for later
+            local scanned = next(best) ~= nil
+            Print("cannot check your bags in combat, on a flight path or while dead"
+                .. (scanned and "; these are the last results" or ""))
+            if not scanned then return end
+        end
         for _, k in ipairs(KINDS) do
             local b = best[k.key]
             local c1, c2 = CombatItems(k.key)

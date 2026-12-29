@@ -1,11 +1,11 @@
 # BetterRations
 
-Self-updating macros for your best food, drink, bandage and XP food, for the
-World of Warcraft Forever beta, which runs the Retail addon API.
+Self-updating macros for your best food, drink, bandage, XP food and buff food,
+for World of Warcraft Forever, which runs the Retail addon API.
 
 ## Install
 
-Put this folder in `_classic_beta_/Interface/AddOns/BetterRations` and restart
+Put this folder in `_forever_/Interface/AddOns/BetterRations` and restart
 the game. A `/reload` does not pick up changes to the `.toc` file.
 
 ## What it does

@@ -8,7 +8,8 @@ local DEFAULTS = {
     buffStat = "any", -- the Well Fed stat BR Buff Food looks for: a BUFF_STATS key
 }
 
--- key: a word looked for in the Well Fed text, such as "gain 15 stamina".
+-- key: a stat in the buffs of Data.lua, and the word for it in the English Well
+-- Fed text, such as "gain 15 stamina".
 local BUFF_STATS = {
     { key = "any", label = "Any" },
     { key = "stamina", label = "Stamina" },
@@ -50,8 +51,8 @@ local function Link(itemID)
 end
 
 ---------------------------------------------------------------------------
--- Item classification, parsed once per itemID from the item tooltip.
--- English tooltip text only for now.
+-- Item classification, once per itemID: from Data.lua, or for items it does
+-- not know from the tooltip, which is only understood in English.
 ---------------------------------------------------------------------------
 ---@class BRItemInfo
 ---@field health number
@@ -64,13 +65,15 @@ end
 ---@field conjured boolean
 ---@field xp boolean Forever's Well Fed XP Boost food and drink
 ---@field wellFedMap number uiMapID where its Well Fed buff works (Sweetpaw Jam: Mount Hyjal), 0 when not zone-bound
----@field buff string what Well Fed gives, lower case ("gain 15 stamina"); "" when unknown (Data.lua items)
----@field buffAmount number the first number in buff, 0 when unknown
+---@field buffs table<string, number> what Well Fed gives: BUFF_STATS key -> amount
 
 -- false marks an item with nothing to offer; nil means not parsed yet.
 local itemCache = {} ---@type table<number, BRItemInfo|false>
 local awaiting = {} -- item IDs whose data was requested from the server
 local awaitingSpell = {} -- spell ID of an item use effect requested from the server -> item ID
+local giveUpAt = {} -- item ID -> when to stop waiting for its "Use:" line
+local USE_LINE_WAIT = 120 -- seconds; the retries (RETRIES) take 127
+local NO_BUFFS = {}
 
 -- Asks the server for an item's data once: every stack of the item, and
 -- every scan until it arrives, lands here.
@@ -92,7 +95,7 @@ local function FromData(id)
     if not d then return nil end
     return {
         health = d[1], mana = d[2], bandage = d[3], healthstone = d[4], healthPotion = d[5], manaPotion = d[6],
-        wellFed = d[7], conjured = d[8], xp = d[9], wellFedMap = d[10], buff = "", buffAmount = 0,
+        wellFed = d[7], conjured = d[8], xp = d[9], wellFedMap = d[10], buffs = d[11] or NO_BUFFS,
     }
 end
 
@@ -133,14 +136,17 @@ local function ParseTooltip(id, bag, slot)
         if l.leftText then parts[#parts + 1] = l.leftText end
     end
     local text = table.concat(parts, "\n")
-    -- The "Use:" line can still be missing here, even with the spell reported as
-    -- loaded. Every Data.lua item has one, so try again later: a result from this
-    -- tooltip would be cached for the whole session.
-    -- Its text can be missing as well.
-    if (spellID or ns.DATA[id]) and not text:find("Use: *%S") then return nil end
+    -- The "Use:" line or its text can still be missing here, even with the spell
+    -- reported as loaded, so try again later: a result from this tooltip would be
+    -- cached for the whole session. Some items never get one, so not forever.
+    if spellID and not text:find("Use: *%S") then
+        giveUpAt[id] = giveUpAt[id] or GetTime() + USE_LINE_WAIT
+        if GetTime() < giveUpAt[id] then return nil end
+        return false
+    end
     local info = {
         health = 0, mana = 0, bandage = 0, healthstone = 0, healthPotion = 0, manaPotion = 0,
-        wellFed = false, conjured = false, xp = false, wellFedMap = 0, buff = "", buffAmount = 0,
+        wellFed = false, conjured = false, xp = false, wellFedMap = 0, buffs = {},
     }
     local name = parts[1] or ""
     -- Food and drink require sitting; this keeps potions and healthstones out.
@@ -152,8 +158,10 @@ local function ParseTooltip(id, bag, slot)
         local lower = text:lower()
         info.wellFed = lower:find("well fed") ~= nil
         -- "...become well fed and gain 15 Stamina for 15 min."
-        info.buff = lower:match("well fed and (.-) for %d") or ""
-        info.buffAmount = Number(info.buff:match("([%d%.,]+)"))
+        local buff = lower:match("well fed and (.-) for %d") or ""
+        for _, s in ipairs(BUFF_STATS) do
+            if buff:find(s.key, 1, true) then info.buffs[s.key] = Number(buff:match("([%d%.,]+)")) end
+        end
         info.xp = text:find("experience gained from kills is increased") ~= nil
     elseif name:find("Healthstone") then
         info.healthstone = Number(text:match("[Rr]estores ([%d%.,]+)"))
@@ -176,19 +184,13 @@ end
 -- The tooltip parse reads English text only.
 local ENGLISH = GetLocale():sub(1, 2) == "en"
 
--- On English clients the tooltip wins: Forever changes items (Undermine Clam
--- Chowder gained Well Fed and an XP bonus) that Data.lua still has as before.
----@return BRItemInfo|false|nil info
----@return boolean|nil unsure true when the tooltip gave nothing where Data.lua does: read it again next scan
+-- Data.lua wins, so that an item counts the same in every language.
+---@return BRItemInfo|false|nil info false when the item has no use, nil when its data is not loaded yet
 local function ParseItem(id, bag, slot)
     local data = FromData(id)
-    if not ENGLISH then return data or ParseTooltip(id, bag, slot) end
-    local info = ParseTooltip(id, bag, slot)
-    -- false: no Consumable class or no amount found, as for raw fish; Data.lua knows those.
-    if info == false then return data or false, data ~= nil end
-    -- The tooltip does not name the zone of zone food.
-    if info and data then info.wellFedMap = data.wellFedMap end
-    return info
+    if data then return data end
+    if not ENGLISH then return false end
+    return ParseTooltip(id, bag, slot)
 end
 
 ---------------------------------------------------------------------------
@@ -227,9 +229,9 @@ local function Amount(kind, info)
     elseif kind == "buff" then
         if not IsBuffFood(info) then return 0 end
         if db.buffStat == "any" then return info.health + info.mana end
-        if not info.buff:find(db.buffStat, 1, true) then return 0 end
+        local buff = info.buffs[db.buffStat]
         -- The biggest buff first; the fraction breaks ties on what it restores.
-        return info.buffAmount + (info.health + info.mana) / 1e7
+        return buff and buff + (info.health + info.mana) / 1e7 or 0
     elseif kind == "healthstone" then
         return info.healthstone
     elseif kind == "healthPotion" then
@@ -305,9 +307,8 @@ local function ScanBags()
             if id then
                 local info = itemCache[id] ---@type BRItemInfo|false|nil
                 if info == nil then
-                    local unsure
-                    info, unsure = ParseItem(id, bag, slot)
-                    if not unsure then itemCache[id] = info end
+                    info = ParseItem(id, bag, slot)
+                    itemCache[id] = info
                     if info == nil then unresolved = unresolved + 1 end
                 end
                 if info then seen[id] = info end
@@ -523,7 +524,7 @@ local function RegisterSettings()
         local container = Settings.CreateControlTextContainer()
         for _, s in ipairs(BUFF_STATS) do container:Add(s.key, s.label) end
         return container:GetData()
-    end, "The Well Fed stat BR Buff Food looks for. Any picks the strongest buff food. English clients only for a stat.")
+    end, "The Well Fed stat BR Buff Food looks for. Any picks the strongest buff food.")
     Checkbox("healthstone", "Healthstone in combat",
         "In combat, BR Eat uses your best healthstone instead of food.")
     Checkbox("potions", "Potions in combat",

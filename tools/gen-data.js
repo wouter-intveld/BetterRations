@@ -2,10 +2,10 @@
 // data tables (wago.tools), so the addon needs no tooltip text and works in
 // every client language.
 //
-//   bun tools/gen-data.js            (product defaults to wow_cn_beta, the 1.60.1 build)
+//   bun tools/gen-data.js            (product defaults to wowf, the live Forever client)
 //   bun tools/gen-data.js <product>
 
-const PRODUCT = process.argv[2] ?? "wow_cn_beta";
+const PRODUCT = process.argv[2] ?? "wowf";
 
 function parseCSV(text) {
     const rows = [];
@@ -26,11 +26,17 @@ function parseCSV(text) {
     return rows.map(r => Object.fromEntries(head.map((k, i) => [k, r[i]])));
 }
 
-async function table(name) {
-    const res = await fetch(`https://wago.tools/db2/${name}/csv?product=${PRODUCT}`);
-    if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
-    return parseCSV(await res.text());
+async function download(path) {
+    const res = await fetch(`https://wago.tools/${path}`);
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    return res;
 }
+
+// The product's newest build; every table comes from this one.
+const BUILD = (await (await download("api/builds")).json())[PRODUCT]?.[0]?.version;
+if (!BUILD) throw new Error(`wago.tools has no builds for product ${PRODUCT}`);
+
+const table = async name => parseCSV(await (await download(`db2/${name}/csv?build=${BUILD}`)).text());
 
 function group(rows, key) {
     const m = new Map();
@@ -41,14 +47,18 @@ function group(rows, key) {
     return m;
 }
 
-const [items, sparse, itemEffects, links, effects, misc, durations, spellTexts] = await Promise.all(
-    ["Item", "ItemSparse", "ItemEffect", "ItemXItemEffect", "SpellEffect", "SpellMisc", "SpellDuration", "Spell"]
-        .map(table));
+const [items, sparse, itemEffects, links, effects, misc, durations, spellTexts, requirements] = await Promise.all(
+    ["Item", "ItemSparse", "ItemEffect", "ItemXItemEffect", "SpellEffect", "SpellMisc", "SpellDuration", "Spell",
+        "SpellCastingRequirements"].map(table));
 
 const CONSUMABLE = "0";
-const SUB = { potion: "1", food: "5", bandage: "7" };
+const SUB = { potion: "1", food: "5", bandage: "7", other: "8" };
 const EFFECT = { applyAura: "6", heal: "10", energize: "30", triggerSpell: "64" };
-const AURA = { periodicHeal: "8", periodicTrigger: "23", regen: "84", powerRegen: "85", wellFed: "227" };
+const AURA = {
+    periodicHeal: "8", spellDamage: "13", periodicTrigger: "23", stat: "29", regen: "84", powerRegen: "85",
+    attackPower: "99", healing: "135", wellFed: "227",
+};
+const STATS = ["strength", "agility", "stamina", "intellect", "spirit"]; // by the stat aura's misc value
 // Forever's zone food: the Well Fed aura only works in one zone. The server
 // enforces that; the data names the zone in the aura text alone.
 // Well Fed spell ID -> uiMapID
@@ -62,6 +72,10 @@ const ITEM_FLAG_CONJURED = 0x2;
 const XP_BOOST_DESC = /\$@spelldesc1243969\b/;
 const xpSpells = new Set(spellTexts.filter(r => XP_BOOST_DESC.test(r.Description_lang ?? "")).map(r => r.ID));
 const spellTextByID = new Map(spellTexts.map(r => [r.ID, r]));
+// A spell's description, with the descriptions it quotes filled in.
+const description = (spellID, depth = 0) => (spellTextByID.get(spellID)?.Description_lang ?? "")
+    .replace(/\$@spelldesc(\d+)/g, (_, id) => depth < 3 ? description(id, depth + 1) : "");
+const areaBound = new Set(requirements.filter(r => r.RequiredAreasID !== "0").map(r => r.SpellID));
 
 const sparseByID = new Map(sparse.map(r => [r.ID, r]));
 const effectByID = new Map(itemEffects.map(r => [r.ID, r]));
@@ -82,7 +96,29 @@ const duration = spellID => Number(durationByID.get(miscBySpell.get(spellID)?.Du
 // tooltip total ($o1) matches base * duration / 5200, rounded down.
 const regenTotal = (base, ms) => Math.floor(base * ms / 5200);
 // Instant heals roll base +- variance/2; rank by the low end, like the tooltip.
-const lowEnd = (base, variance) => Math.floor(base * (1 - variance / 2));
+// Variance is a float32 (0.2 reads 0.20000000298), which can land just below a whole number.
+const lowEnd = (base, variance) => Math.floor(base * (1 - variance / 2) + 1e-4);
+
+// The stat an effect of a Well Fed buff raises, as a BUFF_STATS key in
+// BetterRations.lua; undefined for the rest, such as armor or fishing skill.
+function buffStat(e) {
+    switch (e.EffectAura) {
+        case AURA.stat: return STATS[e.EffectMiscValue_0];
+        case AURA.attackPower: return "attack";
+        case AURA.spellDamage: return "spell";
+        case AURA.healing: return "healing";
+        case AURA.powerRegen: return e.EffectMiscValue_0 === "0" ? "mana" : undefined;
+    }
+}
+
+// amount: what the food itself sets for the buff; without it the buff has its own amounts.
+function addWellFed(info, buffSpellID, amount) {
+    info.wellFed = true;
+    for (const e of effectsBySpell.get(buffSpellID) ?? []) {
+        const stat = buffStat(e);
+        if (stat) info.buffs[stat] = amount ?? Number(e.EffectBasePointsF);
+    }
+}
 
 function scan(spellID, info, depth = 0) {
     for (const e of effectsBySpell.get(spellID) ?? []) {
@@ -95,13 +131,13 @@ function scan(spellID, info, depth = 0) {
             else if (e.EffectAura === AURA.powerRegen && e.EffectMiscValue_0 === "0") info.mana += regenTotal(base, duration(spellID));
             else if (e.EffectAura === AURA.periodicHeal && Number(e.EffectAuraPeriod) > 0) {
                 info.periodic += base * Math.floor(duration(spellID) / Number(e.EffectAuraPeriod));
-            } else if (e.EffectAura === AURA.wellFed) info.wellFed = true;
+            } else if (e.EffectAura === AURA.wellFed) addWellFed(info, e.EffectTriggerSpell, base);
             else if (e.EffectAura === AURA.periodicTrigger) {
                 const map = ZONE_WELL_FED.get(e.EffectTriggerSpell);
                 if (map) info.wellFedMap = map;
                 else if (/while in /i.test(spellTextByID.get(e.EffectTriggerSpell)?.AuraDescription_lang ?? "")) {
                     throw new Error(`spell ${e.EffectTriggerSpell} looks zone-bound: add it to ZONE_WELL_FED`);
-                }
+                } else if (/well fed/i.test(description(spellID))) addWellFed(info, e.EffectTriggerSpell);
             }
         } else if (e.Effect === EFFECT.heal) {
             info.heal = Math.max(info.heal, lowEnd(base, Number(e.Variance)));
@@ -118,13 +154,16 @@ for (const item of items) {
     const spells = spellsByItem.get(item.ID);
     const s = sparseByID.get(item.ID);
     if (!spells || !s) continue;
-    const info = { health: 0, mana: 0, periodic: 0, heal: 0, energize: 0, wellFed: false, wellFedMap: 0 };
+    const info = { health: 0, mana: 0, periodic: 0, heal: 0, energize: 0, wellFed: false, wellFedMap: 0, buffs: {} };
     for (const sp of spells) scan(sp, info);
-    // Fields: health, mana, bandage, healthstone, healthPotion, manaPotion, wellFed, conjured, xp, wellFedMap
+    // Some food is filed under Other. Battleground rations are too, but those
+    // only work in their battleground, which the table cannot express.
+    const otherFood = item.SubclassID === SUB.other
+        && spells.some(sp => /seated/.test(description(sp)) && !areaBound.has(sp));
     const row = [0, 0, 0, 0, 0, 0];
     const name = s.Display_lang ?? "";
     if (name.startsWith("Deprecated")) continue; // removed from the game, no one carries them
-    if (!consumable || item.SubclassID === SUB.food) {
+    if (!consumable || item.SubclassID === SUB.food || otherFood) {
         row[0] = info.health;
         row[1] = info.mana;
     } else if (item.SubclassID === SUB.bandage) {
@@ -138,19 +177,23 @@ for (const item of items) {
     if (row.every(v => v === 0)) continue;
     const conjured = (Number(s.Flags_0) & ITEM_FLAG_CONJURED) !== 0;
     const xp = spells.some(sp => xpSpells.has(sp));
-    out.push({ id: Number(item.ID), name, row, wellFed: info.wellFed, conjured, xp, wellFedMap: info.wellFedMap });
+    out.push({ id: Number(item.ID), name, fields: [...row, info.wellFed, conjured, xp, info.wellFedMap], buffs: info.buffs });
 }
 out.sort((a, b) => a.id - b.id);
 
-const lines = out.map(({ id, name, row, wellFed, conjured, xp, wellFedMap }) =>
-    `    [${id}] = { ${[...row, wellFed, conjured, xp, wellFedMap].join(", ")} }, -- ${name}`);
-const lua = `-- Generated by tools/gen-data.js from ${PRODUCT}; do not edit by hand.
--- itemID = { health, mana, bandage, healthstone, healthPotion, manaPotion, wellFed, conjured, xp, wellFedMap }
+const lines = out.map(({ id, name, fields, buffs }) => {
+    const stats = Object.entries(buffs).map(([stat, amount]) => `${stat} = ${amount}`);
+    if (stats.length) fields.push(`{ ${stats.join(", ")} }`);
+    return `    [${id}] = { ${fields.join(", ")} }, -- ${name}`;
+});
+const lua = `-- Generated by tools/gen-data.js from ${PRODUCT} ${BUILD}; do not edit by hand.
+-- itemID = { health, mana, bandage, healthstone, healthPotion, manaPotion, wellFed, conjured, xp, wellFedMap, buffs }
 -- wellFedMap: the uiMapID where the Well Fed buff works, 0 when it is not zone-bound
+-- buffs: Well Fed stat -> amount, left out when it raises none of the BUFF_STATS in BetterRations.lua
 local _, ns = ...
 ns.DATA = {
 ${lines.join("\n")}
 }
 `;
 await Bun.write(new URL("../Data.lua", import.meta.url), lua);
-console.log(`wrote ${out.length} items to Data.lua`);
+console.log(`wrote ${out.length} items from ${PRODUCT} ${BUILD} to Data.lua`);

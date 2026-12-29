@@ -47,9 +47,7 @@ them from the macro window (`/macro`) to your action bars.
 - `BR Buff Food` only uses food and drink that make you Well Fed. Choose the
   stat in the settings or with `/br buffstat`. With a stat chosen, the macro
   picks the biggest bonus to that stat. With `any`, the macro picks the buff
-  food that restores the most. A stat choice needs an English client.
-- On an English client the addon reads each item's tooltip, so items that
-  Forever changed, such as Undermine Clam Chowder, count as they are now.
+  food that restores the most.
 - Macros cannot change in combat, so they update when combat ends.
 - With nothing to use, the macro stays on your bar and says so when clicked.
 
@@ -71,6 +69,8 @@ Potions are off by default.
 
 Items are recognised from a table built from the game's own data, so the
 addon works in every client language. Items missing from the table are read
-from their English tooltip, which only works on English clients.
+from their English tooltip, which only works on English clients. Battleground
+rations and food that restores a percentage of your health are not in the table.
 
-To rebuild the table after a game patch, run `bun tools/gen-data.js`.
+To rebuild the table after a game patch, run `bun tools/gen-data.js`. The first
+line of `Data.lua` names the game build the table comes from.

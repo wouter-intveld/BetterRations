@@ -76,5 +76,7 @@ addon works in every client language. Items missing from the table are read
 from their English tooltip, which only works on English clients. Battleground
 rations and food that restores a percentage of your health are not in the table.
 
-To rebuild the table after a game patch, run `bun tools/gen-data.js`. The first
-line of `Data.lua` names the game build the table comes from.
+To rebuild the table after a game patch or hotfix, log in to the game once and
+run `bun tools/gen-data.js` from the installed addon folder. The script reads
+hotfixed amounts from the game's cache. The first line of `Data.lua` names the
+game build and says whether hotfixes are included.

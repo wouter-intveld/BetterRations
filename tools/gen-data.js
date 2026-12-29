@@ -4,6 +4,13 @@
 //
 //   bun tools/gen-data.js            (product defaults to wowf, the live Forever client)
 //   bun tools/gen-data.js <product>
+//
+// Blizzard also changes amounts between builds with hotfixes, which wago.tools
+// leaves out of its tables. They come from the cache of the game this folder is
+// installed in, so log in to the game before running this.
+
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 const PRODUCT = process.argv[2] ?? "wowf";
 
@@ -45,6 +52,56 @@ async function table(name, columns) {
     return rows;
 }
 
+// The client's hotfix cache, or undefined when there is none for this build.
+function hotfixCache() {
+    for (let dir = import.meta.dir; dir !== dirname(dir); dir = dirname(dir)) {
+        const path = join(dir, "Cache/ADB/enUS/DBCache.bin");
+        if (!existsSync(path)) continue;
+        const cache = readFileSync(path);
+        const build = cache.readUInt32LE(8);
+        if (BUILD.endsWith(`.${build}`)) return cache;
+        console.warn(`${path} is for build ${build}`);
+        return undefined;
+    }
+}
+
+// SpellEffect columns used below -> where a hotfix record has them
+const SPELL_EFFECT = {
+    hash: 0xf04238a5, size: 136,
+    ints: { EffectAura: 0, Effect: 8, EffectAuraPeriod: 20, EffectTriggerSpell: 56, EffectMiscValue_0: 96, SpellID: 132 },
+    floats: { Variance: 72, EffectBasePointsF: 84 },
+};
+const HOTFIX = { valid: 1, deleted: 2 };
+
+// The SpellEffect rows with the hotfixes in cache applied. After a file header
+// of 44 bytes, each entry has a header of 32 bytes and then the whole new record.
+function applyHotfixes(rows, cache) {
+    const latest = new Map(); // record ID -> its entry with the highest push ID
+    for (let at = 44; at < cache.length;) {
+        if (cache.toString("latin1", at, at + 4) !== "XFTH") throw new Error(`hotfix cache: no entry at ${at}`);
+        const push = cache.readInt32LE(at + 8), id = cache.readUInt32LE(at + 20), size = cache.readUInt32LE(at + 24);
+        if (cache.readUInt32LE(at + 16) === SPELL_EFFECT.hash && !(latest.get(id)?.push > push)) {
+            latest.set(id, { push, status: cache[at + 28], record: cache.subarray(at + 32, at + 32 + size) });
+        }
+        at += 32 + size;
+    }
+    if (!latest.size) throw new Error("hotfix cache: no SpellEffect entries");
+    const byID = new Map(rows.map(r => [r.ID, r]));
+    for (const [number, { status, record }] of latest) {
+        const id = String(number);
+        if (status === HOTFIX.deleted) byID.delete(id);
+        if (status !== HOTFIX.valid) continue;
+        const row = { ID: id };
+        if (record.length !== SPELL_EFFECT.size) throw new Error(`hotfix cache: SpellEffect ${id} has ${record.length} bytes`);
+        for (const [column, at] of Object.entries(SPELL_EFFECT.ints)) row[column] = String(record.readInt32LE(at));
+        for (const [column, at] of Object.entries(SPELL_EFFECT.floats)) row[column] = String(record.readFloatLE(at));
+        const old = byID.get(id);
+        if (old && old.SpellID !== row.SpellID) throw new Error(`hotfix cache: SpellEffect ${id} has another layout`);
+        byID.set(id, row);
+    }
+    return [...byID.values()];
+}
+
 function group(rows, key) {
     const m = new Map();
     for (const r of rows) {
@@ -54,18 +111,23 @@ function group(rows, key) {
     return m;
 }
 
-const [items, sparse, itemEffects, links, effects, misc, durations, spellTexts, requirements] = await Promise.all([
+const [items, sparse, itemEffects, links, buildEffects, misc, durations, spellTexts, requirements] = await Promise.all([
     table("Item", ["ID", "ClassID", "SubclassID"]),
     table("ItemSparse", ["ID", "Display_lang", "Flags_0"]),
     table("ItemEffect", ["ID", "SpellID", "TriggerType"]),
     table("ItemXItemEffect", ["ItemID", "ItemEffectID"]),
-    table("SpellEffect", ["SpellID", "Effect", "EffectAura", "EffectBasePointsF", "EffectMiscValue_0",
+    table("SpellEffect", ["ID", "SpellID", "Effect", "EffectAura", "EffectBasePointsF", "EffectMiscValue_0",
         "EffectTriggerSpell", "EffectAuraPeriod", "Variance"]),
     table("SpellMisc", ["SpellID", "DurationIndex"]),
     table("SpellDuration", ["ID", "Duration"]),
     table("Spell", ["ID", "Description_lang", "AuraDescription_lang"]),
     table("SpellCastingRequirements", ["SpellID", "RequiredAreasID"]),
 ]);
+
+const hotfixes = hotfixCache();
+if (!hotfixes) console.warn(`no hotfix cache for ${BUILD}: amounts Blizzard changed since that build will be wrong`);
+const effects = hotfixes ? applyHotfixes(buildEffects, hotfixes) : buildEffects;
+const SOURCE = `${PRODUCT} ${BUILD} ${hotfixes ? "with" : "without"} hotfixes`;
 
 const CONSUMABLE = "0";
 const SUB = { potion: "1", food: "5", bandage: "7", other: "8" };
@@ -204,7 +266,7 @@ const lines = out.map(({ id, name, fields, buffs }) => {
     if (stats.length) fields.push(`{ ${stats.join(", ")} }`);
     return `    [${id}] = { ${fields.join(", ")} }, -- ${name}`;
 });
-const lua = `-- Generated by tools/gen-data.js from ${PRODUCT} ${BUILD}; do not edit by hand.
+const lua = `-- Generated by tools/gen-data.js from ${SOURCE}; do not edit by hand.
 -- itemID = { health, mana, bandage, healthstone, healthPotion, manaPotion, wellFed, conjured, xp, wellFedMap, buffs }
 -- wellFedMap: the uiMapID where the Well Fed buff works, 0 when it is not zone-bound
 -- buffs: Well Fed stat -> amount, left out when it raises none of the BUFF_STATS in BetterRations.lua
@@ -214,4 +276,4 @@ ${lines.join("\n")}
 }
 `;
 await Bun.write(new URL("../Data.lua", import.meta.url), lua);
-console.log(`wrote ${out.length} items from ${PRODUCT} ${BUILD} to Data.lua`);
+console.log(`wrote ${out.length} items from ${SOURCE} to Data.lua`);

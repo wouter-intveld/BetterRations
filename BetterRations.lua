@@ -34,7 +34,7 @@ local KINDS = {
 -- Keys of best: the things a bag item can be good for.
 local PICKS = { "eat", "drink", "bandage", "xp", "buff", "healthstone", "healthPotion", "manaPotion" }
 
-local MAX_ACCOUNT_MACROS = 120 -- the global of this name is missing on this client
+local MAX_ACCOUNT_MACROS = Constants.MacroConsts.MAX_ACCOUNT_MACROS
 local QUESTION_MARK_ICON = 134400 -- with #showtooltip the macro shows the item's own icon
 
 local db
@@ -351,7 +351,8 @@ local function ScanBags()
 end
 
 local function OnCooldown(itemID)
-    local start, duration = C_Container.GetItemCooldown(itemID)
+    -- The C_Container function of this name may return nothing.
+    local start, duration = C_Item.GetItemCooldown(itemID)
     -- Up to a global cooldown counts as ready: it is over by the next press.
     return duration > 1.5 and start + duration > GetTime()
 end
@@ -698,18 +699,20 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2)
         end
         return
     end
+    -- After a load that failed, or succeeded without the data being there, the
+    -- next retry asks again: scanning now would ask at once, without end.
     if event == "ITEM_DATA_LOAD_RESULT" then
         -- Other addons request item data too; only act on our own requests.
         if awaiting[arg1] then
             awaiting[arg1] = nil
-            if arg2 then RequestUpdate(event) end -- else the next retry asks again
+            if arg2 and C_Item.IsItemDataCachedByID(arg1) then RequestUpdate(event) end
         end
         return
     end
     if event == "SPELL_DATA_LOAD_RESULT" then
         if awaitingSpell[arg1] then
             awaitingSpell[arg1] = nil
-            if arg2 then RequestUpdate(event) end -- else the next retry asks again
+            if arg2 and C_Spell.IsSpellDataCached(arg1) then RequestUpdate(event) end
         end
         return
     end
